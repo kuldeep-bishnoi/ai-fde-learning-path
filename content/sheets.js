@@ -450,6 +450,240 @@ window.SHEETS["ai-11"] = {
   ],
   mantra: "The model reads; code decides. Route cheap first, check every value with rules, send doubt to a person, post exactly once."
 };
+window.SHEETS["ai-12"] = {
+  v: 3,
+  title: "Classic ML", accent: "and deep learning",
+  tag: "Train small models honestly, read what they learned, know when they beat an LLM",
+  def: "Machine learning means a program learns its rule from labelled examples instead of a person writing it. The rule is a model: a weighted sum, a tree, a set of vectors or a network, with weights chosen to minimise a loss. It runs fraud scores, no-show and churn models, ticket routers and rerankers, and LLMs are trained the same way. A model cannot beat the noise in its labels, and a leaked column or a careless split makes a useless model look excellent.",
+  flow: { title: "The big picture: one supervised ML project", steps: [
+    { t: "Define the label", d: "Write down exactly what is predicted and when it becomes known, before any training starts.", l: 1, ph: "Before training" },
+    { t: "Split honestly", d: "Lock away test rows the model never sees; split by time or by customer when that is how it will be used.", l: 2, ph: "Before training" },
+    { t: "Build features", d: "Turn categories, blanks and skewed numbers into columns inside one pipeline fitted on training rows only.", l: 8, ph: "Before training" },
+    { t: "Baseline first", d: "Score the trivial guess and a linear model; every fancier model has to beat both on the same rows.", l: 1, ph: "Training" },
+    { t: "Train", d: "Choose the weights that minimise a loss (MSE, log loss, cross-entropy), usually by gradient descent.", l: 3, ph: "Training" },
+    { t: "Tune and select", d: "Pick hyperparameters and the model family with cross-validation; the test set gives one final number.", l: 11, ph: "Training" },
+    { t: "Set the threshold", d: "Turn scores into actions from the cost of a miss and a false alarm, or from how many cases people can review.", l: 4, ph: "Production" },
+    { t: "Ship and monitor", d: "Ship the whole pipeline as one file; watch drift, confidence and fresh-label quality, and retrain on purpose.", l: 16, ph: "Production" }
+  ] },
+  concepts: [
+    { t: "Honest evaluation and model selection", l: 2,
+      what: "A score means something only on rows the model never learned from, next to a trivial baseline. Leakage, training on information you will not have at prediction time, makes a useless model look great. Choose on validation folds; look at the test set once.",
+      options: { title: "Splits and when to use each", cols: ["Split", "How", "Use when"], rows: [
+        { c: ["Stratified hold-out", "Random cut that keeps the label rate equal in each part", "Classification with plenty of rows"], l: 2 },
+        { c: ["Train / validation / test", "Fit on train, choose on validation, report test once", "You compare models or settings"], l: 2 },
+        { c: ["Time split", "Train on earlier weeks, test on later ones; leave a gap if labels arrive late", "The model predicts the future"], l: 2 },
+        { c: ["k-fold CV", "k folds, each tested once; report the mean and the std", "Small data, or comparing settings"], l: 2 },
+        { c: ["Group k-fold", "All rows of one fan, match or device stay in one fold", "Many rows share one entity"], l: 2 },
+        { c: ["Grid or random search", "Every combination, or random draws, each scored by CV", "Random when only one or two settings really matter"], l: 11 },
+        { c: ["Paired folds", "Both models on the same folds; test the per-fold differences", "Deciding which model really wins"], l: 11 },
+        { c: ["Nested CV", "Inner loop tunes, outer loop scores the tuned model", "An honest estimate of a tuned model"], l: 11 }
+      ] },
+      mini: { type: "table", title: "The five kinds of leakage", cols: ["Kind", "Example", "Catch it with"], rows: [
+        ["Target", "refund_requested, filled in after the match", "Ask when each column becomes known"],
+        ["Contamination", "The same fan in train and test", "A group split"],
+        ["Preprocessing", "Scaler or encoder fitted on all rows", "Fit every step inside a Pipeline"],
+        ["Temporal", "A season average that includes future weeks", "Time split; features as of prediction time"],
+        ["Test overuse", "Tuning until the test score looks good", "Lock the test set"]
+      ] },
+      tips: ["Always print the baseline: 82.7% accuracy sounds good until \"everyone shows up\" scores 81.3%", "Report CV mean and std: 0.720 ± 0.006 on 6,000 rows, but 0.622 to 0.728 across 20 seeds with only 300 rows", "The best CV score is optimistic (the max of noisy numbers): the grid winner scored 0.708 in CV and 0.701 on test", "Tuned boosting lost to logistic regression on 10 of 10 paired folds (mean −0.0415 AUC, corrected t −5.21)"],
+      watch: "A sudden jump in score or one weight far above the rest is a red flag: offline 0.90 and production 0.70 usually means a leak or a skipped time split.",
+      ev: { t: "Adding refund_requested, a column filled in only after the match, lifted test AUC from 0.71 to a fake 0.905; its weight was 2.7 times the next largest.", l: 2 }
+    },
+    { t: "Linear regression and gradient descent", l: 3,
+      what: "Linear regression predicts a number as an intercept plus a weight times each feature, fitted by minimising mean squared error. Gradient descent, which finds those weights step by step, is the same method that trains every neural network.",
+      formula: { f: "w ← w − lr · ∂MSE/∂w,   MSE = mean (y − ŷ)²", note: "Step against the gradient, scaled by the learning rate. MSE also has a closed form, θ = (XᵀX)⁻¹Xᵀy; gradient descent reached the same weights and wins with many features or no closed form." },
+      options: { title: "Learning rate on the attendance data", cols: ["Learning rate", "RMSE at the end", "What happened"], rows: [
+        ["0.001", "13,391 after 300 steps", "Too slow"],
+        ["0.01", "1,904 after 300 steps", "Nearly there"],
+        ["0.1", "1,903", "Converged by step 50"],
+        ["1.05", "40,393,757, stopped at step 24", "Diverged: above the 1 / λmax limit of 0.841"]
+      ] },
+      tips: ["Standardise features first: one learning rate then suits every direction, and the intercept equals the mean (23,769 fans)", "Report error in business units: MAE 1,645 fans vs 3,663 for guessing the average, R² 0.787", "Check errors by segment and respect limits: 18 of 600 predictions exceeded the 32,000-seat capacity"],
+      watch: "MSE squares errors, so RMSE (2,052) sits above MAE (1,645) and one strange match pulls the line; MAE or the Huber loss is more robust."
+    },
+    { t: "Logistic regression and metrics", l: 4,
+      what: "Logistic regression puts the weighted sum through a sigmoid to get a probability and is trained on log loss. The threshold that turns a probability into a yes is a business choice, so judge the ranking, the probabilities and the decision separately.",
+      formula: { f: "p = σ(z) = 1 / (1 + e^(−z))", note: "z is the log-odds, so each weight multiplies the odds: rain's +0.392 per std multiplies them by 1.48. Training minimises log loss, −mean[y ln p + (1 − y) ln(1 − p)]." },
+      mini: { type: "table", title: "One model, four thresholds", cols: ["Threshold", "No-shows caught", "False alarms", "Precision", "Recall"], rows: [
+        ["0.7", "2 of 280", "0", "1.000", "0.007"],
+        ["0.5", "33", "13", "0.717", "0.118"],
+        ["0.3", "96", "150", "0.390", "0.343"],
+        ["0.2", "169", "378", "0.309", "0.604"]
+      ] },
+      options: { title: "Which metric answers which question", cols: ["Metric", "What it measures", "Use when"], rows: [
+        ["Accuracy", "Share of correct predictions", "Classes are roughly balanced"],
+        ["Precision, recall, F1", "TP/(TP+FP): flags that are right; TP/(TP+FN): positives caught; F1 their harmonic mean", "Judging one chosen threshold"],
+        ["ROC AUC", "Chance a random positive scores above a random negative; 0.5 is a coin", "Judging the ranking, any threshold"],
+        ["PR AUC", "Area under precision vs recall; a random model scores the base rate", "Positives are rare"],
+        ["Brier score, calibration bins", "Do cases given 0.2 happen about 20% of the time?", "People add up or read the probabilities"]
+      ] },
+      tips: ["Set the threshold from costs: with calibrated p, flag above C_FP / (C_FP + C_FN); a miss costing 4 false alarms gives 0.2", "Pick the threshold on validation data, never on test", "Logistic regression is usually well calibrated (Brier 0.136 vs 0.152 for the base rate); fix others with Platt or isotonic scaling"],
+      watch: "Accuracy hides the story: at 0.5 the no-show model is 82.7% accurate yet catches only 33 of 280 no-shows.",
+      ev: { t: "On the same 1,500 test fans ROC AUC was 0.71 and PR AUC 0.403 against a 0.187 random baseline; a check on 100,000 random pairs also gave 0.71.", l: 4 }
+    },
+    { t: "Overfitting and regularisation", l: 5,
+      what: "A model with too much capacity memorises noise: training error keeps falling while error on new data rises (high variance). Too little capacity misses the real shape on both (high bias). Read the two errors together, then regularise.",
+      options: { title: "Reading train vs validation error", cols: ["Pattern", "Diagnosis", "Example (RMSE, fans)", "Fix"], rows: [
+        ["Both high, close together", "Underfitting, high bias", "Degree 1: 1,574 / 1,722", "More capacity or better features"],
+        ["Both low, close together", "Good fit", "Degree 3: 1,406 / 1,472", "Stop here"],
+        ["Train low, validation much higher", "Overfitting, high variance", "Degree 15: 1,173 / 1,603", "Regularise, simplify, or get more data"]
+      ] },
+      formula: { f: "ridge loss = Σ(y − ŷ)² + α·Σw²   (lasso: α·Σ|w|)", note: "The penalty shrinks the large weights that draw wiggles. Lasso pushes some weights to exactly zero, so it also selects features. Choose α on validation data, on a log scale." },
+      tips: ["Ridge α 0.01 rescued degree 15 to validation 1,504 by shrinking its largest weight from 77,310 to 12,719", "Use a learning curve: if the gap closes with more rows, get data; an unlimited tree stayed near 100% train and 72% test however many rows it got", "Early stopping regularises too: boosting stopped itself at 28 rounds (AUC 0.674) vs 0.628 forced to 1,000"],
+      watch: "Training error below the noise floor (about 1,500 fans here) means the model is learning noise. Scale features before penalising.",
+      ev: { t: "Over 300 fresh training sets, degree 15 had 50 times the variance of degree 3, while the straight line was wrong the same way every time.", l: 5 }
+    },
+    { t: "Decision trees, forests and boosting", l: 6,
+      what: "A tree asks yes/no questions learned from data and ends in leaves that hold a prediction. One tree is readable but unstable; a random forest averages many deep trees to cut variance, and gradient boosting adds small trees in sequence, each fixing the current errors.",
+      formula: { f: "Gini = 1 − Σ pk²", note: "The chance that two random rows in a node have different labels. A split is scored by its weighted child Gini: on 8 toy rows, weather dropped it from 0.469 to 0.188." },
+      how: ["Try every column and every cut between neighbouring sorted values", "Score each split by weighted child impurity and keep the biggest drop", "Recurse until a node is pure or a limit fires: max_depth, min_samples_leaf, ccp_alpha", "A leaf predicts its class share, or the mean for regression"],
+      options: { title: "The tree family", cols: ["Model", "How it works", "Use when"], rows: [
+        { c: ["One tree", "Greedy splits; depth is the capacity dial", "Rules a person must read and sign off"], l: 6 },
+        { c: ["Random forest", "Deep trees on bootstrap samples, random columns per split, averaged", "A strong baseline with no tuning and a free out-of-bag score"], l: 7 },
+        { c: ["Gradient boosting", "Shallow trees in sequence, each fitted to the residuals; needs early stopping", "The top score on most tabular data"], l: 7 }
+      ] },
+      tips: ["Trust permutation importance over impurity importance: impurity ranked kickoff hour fourth, shuffling it hurt nothing", "Trees need no scaling and find interactions for free, but cannot predict beyond the target values they saw"],
+      watch: "Never ship an unlimited tree: on no-show it grew 1,105 leaves, 99.9% training accuracy and a test AUC of only 0.545.",
+      ev: { t: "On kit upsell, built from threshold rules, the forest scored AUC 0.885 against 0.788 for logistic; on the nearly linear no-show rule logistic won, 0.710 vs 0.666 for boosting.", l: 7 }
+    },
+    { t: "Feature engineering and pipelines", l: 8,
+      what: "Turning raw fields (text, categories, blanks, skewed amounts) into columns a model can use. It often changes results more than the model choice does, and every step must be fitted on training rows only, inside one pipeline that you ship.",
+      options: { cols: ["Step", "Options", "Use when"], rows: [
+        ["Scaling", "Standardise, min-max, robust (median and IQR)", "Distance, gradient-trained or penalised models; trees do not need it"],
+        ["Categories", "One-hot, ordinal, target encoding", "One-hot by default; ordinal for real orders; target encoding for hundreds of values"],
+        ["Missing values", "Median or mean fill, plus a missing flag", "The flag matters when missingness itself is the signal"],
+        ["New features", "Crosses (rain × distance), log transforms, date parts, past aggregates", "A linear model needs an interaction or a shape"],
+        ["High cardinality", "Out-of-fold target encoding, frequency encoding, hashing", "Seat blocks, postcodes, merchants"]
+      ] },
+      code: "pre = make_column_transformer(\n    (make_pipeline(SimpleImputer(strategy=\"median\",\n                                 add_indicator=True),\n                   StandardScaler()), list(range(8))),\n    (OneHotEncoder(handle_unknown=\"ignore\"), [8]))\npipe = make_pipeline(pre, LogisticRegression(max_iter=2000))\npipe.fit(r_tr, y_tr)   # every statistic from training rows only",
+      tips: ["Scaling lifted k-NN from AUC 0.563 to 0.654; which scaler mattered far less than scaling at all", "Ship the fitted Pipeline as one object so training and serving cannot drift apart (training-serving skew)", "Use handle_unknown=\"ignore\" and count how often unseen categories arrive"],
+      watch: "Ordinal codes on unordered categories impose a fake order: with upi 0, cash 1, card 2 the cash effect was mostly lost.",
+      ev: { t: "Naive target encoding of a useless seat-block id scored AUC 0.963 on training rows and 0.585 on test; out-of-fold encoding brought test back to 0.667.", l: 8 }
+    },
+    { t: "Imbalanced data and anomaly detection", l: 9,
+      what: "When the class you care about is rare, accuracy only measures the majority class and a 0.5 cut-off flags almost nothing. The fix is mostly the decision, not the data: choose the operating point from costs or review capacity, and judge with PR AUC.",
+      options: { title: "Ways to handle a rare class", cols: ["Method", "What it does", "Real result (54 frauds)"], rows: [
+        ["Default threshold 0.5", "Plain logistic regression", "Flags 1 claim, catches 0"],
+        ["Class weights", "Each fraud counts about 110 times a legit claim", "Flags 1,159, catches 43; ROC AUC 0.854 vs 0.855"],
+        ["Undersampling", "Drop most negatives before training", "Breaks calibration: thinks fraud is 4.5 times as common"],
+        ["Top-k queue", "Rank by score, reviewers take the top k", "Boosting's top 200 catch 23"],
+        ["Isolation Forest", "No labels: unusual points are isolated in few random splits", "Top 200 catch 15"]
+      ] },
+      tips: ["Size the queue, not the threshold: precision at k = 23 / 200 = 0.115", "Report PR AUC next to the base rate: boosting 0.201, logistic 0.101, random 0.009, while ROC AUC hides the gap (0.866 vs 0.855)", "Send a small random sample to review too, or the model only learns about its own flags"],
+      watch: "Labels arrive late and positives are few: with 54 test frauds each one moves recall by 1.9 points, so report counts, not only rates.",
+      ev: { t: "On 6,000 refund claims with 54 frauds, \"nobody is a fraud\" scored 99.1% accuracy and caught 0; gradient boosting's top 200 caught 23.", l: 9 }
+    },
+    { t: "Clustering and PCA", l: 10,
+      what: "Unsupervised learning finds structure with no labels. K-means groups rows around k centres; PCA replaces many correlated columns with a few new axes that keep most of the spread. Both use plain distance, so scaling decides the result.",
+      how: ["Pick k starting centres (k-means++ spreads them out)", "Assign each row to its nearest centre", "Move each centre to the mean of its rows", "Repeat until no row moves; keep the best of n_init=10 starts"],
+      formula: { f: "silhouette s = (b − a) / max(a, b)", note: "a is a row's mean distance to its own group, b to the nearest other group. With the elbow in inertia it pointed to k = 4, the true number of fan types." },
+      options: { title: "Clustering methods on the same fans", cols: ["Method", "How it groups", "ARI", "Use when"], rows: [
+        ["k-means", "Nearest centre", "0.988", "Round blobs, large data, you choose k"],
+        ["Agglomerative (Ward)", "Merges the closest groups, bottom up", "0.994", "You want a tree you can cut at any k"],
+        ["Gaussian mixture", "Bell-shaped blobs, soft membership", "0.998", "Groups differ in shape and spread"],
+        ["DBSCAN", "Dense regions; sparse points are noise", "0.797", "Odd shapes; very sensitive to eps"]
+      ] },
+      tips: ["Two PCA axes, engagement and money, kept 92.5% of the variance; k-means on just those still scored ARI 0.986", "Check stability across seeds and months; report centres in raw units with names people can check"],
+      watch: "Fit PCA on training data only, and never cluster on t-SNE or UMAP maps: they distort distances.",
+      ev: { t: "On 3,000 fans with 4 hidden types, k-means on standardised columns recovered them at ARI 0.988; on raw rupees and counts it scored 0.660.", l: 10 }
+    },
+    { t: "Neural networks and training", l: 12,
+      what: "A network stacks layers of weighted sums with a non-linear bend between them, so later layers read features made by earlier ones; that is what solves XOR. Training is forward pass, loss, backpropagation by the chain rule, then an optimiser step.",
+      formula: { f: "p_k = e^(z_k) / Σ_j e^(z_j),   L = −ln p_true", note: "Softmax turns the class scores into probabilities; cross-entropy punishes a low probability on the right class. Together their gradient is simply P − Y." },
+      how: ["opt.zero_grad(): clear the previous step's gradients", "loss = lossf(model(x), y): forward pass and cross-entropy", "loss.backward(): backpropagation fills every weight's .grad", "opt.step(): the optimiser moves the weights"],
+      options: { title: "Optimisers on the digits MLP", cols: ["Optimiser", "Update rule", "Accuracy after 30 epochs"], rows: [
+        ["Plain SGD, lr 0.01", "w ← w − η·g", "65.3%"],
+        ["Momentum 0.9, lr 0.01", "v ← 0.9·v + g;  w ← w − η·v", "97.1%"],
+        ["Adam, lr 0.001", "Per-weight step from running averages of g and g²", "96.9% (94.0% after only 5)"]
+      ] },
+      tips: ["Gradient-check a hand-written backward pass: on W1[10, 3] analytic and numerical slopes agreed to 1.82e-10", "Initialise at the right size (He: σ² = 2 / n): σ 0.0001 vanished to 7.7e-20 by layer 6, σ 3.0 exploded", "Sweep the learning rate by factors of 10: Adam at 0.001 gave 96.4%, at 1.0 chance (10.0%)", "Batch norm lifted a 6-layer SGD net from 10.0% to 88.7%; call model.eval() at inference"],
+      watch: "A loss stuck near ln 10 = 2.303 means nothing was learned: check the learning rate, then initialisation, then normalisation.",
+      ev: { t: "A 2,410-weight NumPy network read real 8 × 8 digits at 96.2%, yet plain logistic regression on the same pixels scored 96.9%.", l: 12 }
+    },
+    { t: "CNNs, GRUs and embeddings", l: 14,
+      what: "Some networks build the shape of the data in: a CNN slides the same small kernel over every image position, a GRU reads a sequence in order with a gated memory. Embeddings are learned vectors where closeness means similarity.",
+      options: { title: "Each model's built-in assumption", cols: ["Model", "Built-in assumption", "Result in the lessons", "Use when"], rows: [
+        { c: ["Plain MLP", "None: pixels are an unordered list", "96.9%, but 43.6% after a 1-pixel shift", "Small fixed-size inputs"], l: 14 },
+        { c: ["CNN", "Nearby pixels belong together; patterns can appear anywhere", "98.0%, and 61.8% after the shift, with 6,090 weights", "Images, usually starting from a pretrained one"], l: 14 },
+        { c: ["GRU", "Order matters; gates decide what the memory keeps", "100.0% on unbeaten runs vs 78.3% from counts", "Event streams with tight latency"], l: 14 },
+        { c: ["Attention", "Every position looks at every other, all at once", "Replaced RNNs: parallel training, direct long-range access", "Text and long sequences"], l: 14 },
+        { c: ["Matrix factorisation", "Score = fan vector · item vector", "RMSE 0.506 vs 1.629 for item averages", "Recommenders on your own behaviour data"], l: 15 }
+      ] },
+      formula: { f: "weights = k·k·c_in·c_out + c_out", note: "A conv layer's size does not depend on the image: conv2 has 3·3·16·32 + 32 = 4,640. A plain layer making conv1's 1,024 outputs needs 66,560." },
+      tips: ["Augment for what production sends: trained on 1-pixel shifts, the CNN reached 74.9% on unseen 2-pixel shifts, the MLP 51.3%", "Matrix factorisation learns from observed cells only; rank 10 overfitted (0.603) with 4,600 weights for 3,703 scores", "Cold start: fold in a new fan from a few ratings (3 cut the error from 1.811 to 0.833) or use content features"],
+      watch: "Convolution is equivariant, not invariant: at a 2-pixel shift even the CNN fell to 31.8%. Vectors from different training runs are not comparable.",
+      ev: { t: "Moving every test digit 1 pixel dropped the plain network to 43.6% and the CNN to 61.8%; a GRU solved the order task at 100.0% where counts got 78.3%.", l: 14 }
+    },
+    { t: "Small model or LLM in production", l: 16,
+      what: "For a fixed label set with labelled data and real volume, a small trained model is often cheaper, faster and as accurate as an LLM call. Running it well is mostly the system around it: one versioned pipeline, a confidence gate, drift checks, deliberate retraining.",
+      options: { title: "Patterns", cols: ["Pattern", "How it works", "Use when"], rows: [
+        ["Small model only", "TF-IDF + logistic regression, a 23 KB file on one CPU core", "Fixed labels, labelled data, high volume or tight latency"],
+        ["LLM only", "A prompt naming the labels, zero-shot", "No labels yet, categories change weekly, open-ended output"],
+        ["Cascade", "Small model first; below 0.7 confidence, an LLM or a person", "Most traffic is easy: 89% of emails never reached the LLM"],
+        ["Distillation", "An LLM labels, people check a sample, a small model learns", "Start with an LLM, move to a small model once labels exist"],
+        ["LLM as feature extractor", "An LLM or embedding model turns text into fields; a classic model decides", "Messy text feeding a structured decision"]
+      ] },
+      formula: { f: "PSI = Σ (actual% − expected%) × ln(actual% / expected%)", note: "Population stability index per feature: below 0.1 stable, 0.1 to 0.25 look, above 0.25 act. It says the inputs moved, not that accuracy fell." },
+      tips: ["The gate catches uncertainty, not mislabels: accuracy on kept emails rose only from 91.0% to 92.1%", "Ship the fitted pipeline versioned with data and code; run a new model in shadow mode with rollback ready", "At a label-noise ceiling, relabelling confusing examples beats a week of tuning", "A kick-off schedule change scored PSI 0.613; confirm with fresh labels before retraining"],
+      watch: "Never unpickle a model file from an untrusted source: pickle can run code.",
+      ev: { t: "TF-IDF + logistic regression sorted 300 held-out emails at 91.0% accuracy (macro F1 0.907), 0.497 ms each on one CPU core, from a 23 KB file.", l: 16 }
+    }
+  ],
+  compare: { title: "Which model for which problem", cols: ["Problem", "Start with", "Why", "Real result"], rows: [
+    { c: ["Smooth, nearly linear table (no-show)", "Logistic regression", "Trees approximate slopes with steps and fit noise", "Beat tuned boosting on 10 of 10 folds"], l: 11 },
+    { c: ["Threshold rules and interactions (upsell)", "Gradient boosting or a random forest", "Trees can draw \"8+ visits and 12+ app sessions\"", "AUC 0.885 vs 0.788 for logistic"], l: 7 },
+    { c: ["Predict a number (attendance)", "Linear regression", "Fast, explains itself, hard to beat on little data", "MAE 1,645 vs 1,699 for boosting"], l: 3 },
+    { c: ["Rare positives (fraud)", "Boosting, ranked into a review queue", "Accuracy and a 0.5 cut-off fail", "Top 200 held 23 of 54 frauds"], l: 9 },
+    { c: ["No labels (fan segments)", "Scaled k-means, checked with silhouette", "Groups rows by distance", "ARI 0.988 scaled vs 0.660 raw"], l: 10 },
+    { c: ["Images", "A CNN, usually pretrained", "Shared kernels tolerate small shifts", "61.8% vs 43.6% on 1-pixel shifts"], l: 14 },
+    { c: ["Fans × items behaviour", "Matrix factorisation", "Learns taste vectors from sparse scores", "RMSE 0.506 vs 1.629"], l: 15 },
+    { c: ["Fixed-label text at volume", "TF-IDF + logistic, LLM behind a gate", "Cheap, fast, auditable", "91.0% at 0.497 ms per email"], l: 16 }
+  ] },
+  decide: [
+    { if: "Accuracy looks high and one class dominates", then: "Compare with the do-nothing baseline; report ROC AUC or PR AUC", l: 1 },
+    { if: "One feature dominates or the score suddenly jumps", then: "Check when that column becomes known: it is probably a leak", l: 2 },
+    { if: "Training error far below validation error", then: "Regularise, limit depth, stop early, or get more data", l: 5 },
+    { if: "Positives are rare and reviewers are few", then: "Rank by score and size the queue: precision at k", l: 9 },
+    { if: "Choosing between two models", then: "Same folds, paired differences; touch the test set once", l: 11 },
+    { if: "Loss stuck near ln(number of classes)", then: "Check learning rate, initialisation and normalisation, in that order", l: 13 },
+    { if: "No labels yet, or categories change weekly", then: "Start with an LLM, log its answers, distil into a small model later", l: 16 },
+    { if: "PSI on a feature goes above 0.25", then: "Confirm with fresh labels before retraining", l: 16 }
+  ],
+  glossary: [
+    { t: "Feature / label", d: "The inputs that describe an example / the column the model must predict." },
+    { t: "Baseline", d: "The simplest guess, such as \"everyone shows up\"; any model must beat it." },
+    { t: "Data leakage", d: "Training on information that will not exist when the model makes its prediction." },
+    { t: "Bayes error", d: "The floor of unavoidable error set by noise in the labels; no model beats it." },
+    { t: "Cross-validation", d: "Train k times, each time testing on a different fold; every row is tested once." },
+    { t: "Gradient descent", d: "Repeatedly move each weight against the slope of the loss, scaled by the learning rate." },
+    { t: "Log loss", d: "The training loss for probabilities; confident wrong answers cost the most." },
+    { t: "Precision / recall", d: "Of the flags, how many are right / of the real positives, how many are caught." },
+    { t: "ROC AUC", d: "Chance a random positive scores above a random negative; 0.5 is a coin." },
+    { t: "PR AUC", d: "Area under the precision-recall curve; a random model scores the base rate." },
+    { t: "Calibration", d: "Predicted probabilities match reality: cases given 0.2 happen about 20% of the time." },
+    { t: "Regularisation", d: "A penalty on large weights (ridge, lasso) or other limits that stop memorising." },
+    { t: "Gini impurity", d: "How mixed a tree node is: 0 is pure, 0.5 is worst for two classes." },
+    { t: "Backpropagation", d: "The chain rule applied from the loss backwards to get every weight's gradient." },
+    { t: "Embedding", d: "A learned vector where things that behave alike end up close together." },
+    { t: "PSI", d: "Population stability index: how far a feature's distribution moved from training." }
+  ],
+  qa: [
+    { q: "Your fraud model is 99% accurate. Is it good?", a: "Not necessarily. With 0.9% fraud, \"nobody is a fraud\" scores 99.1% and catches nothing. I report the base rate, PR AUC against it (boosting 0.201 vs 0.009 for random) and recall at the operating point the review team can handle: the top 200 of 6,000 claims held 23 of 54 frauds.", l: 9 },
+    { q: "Explain the bias-variance trade-off.", a: "Bias is being wrong the same way every time; variance is changing a lot with the training sample. I read train and validation error together: on 40 matches a straight line had 1,574 / 1,722 (bias), degree 15 had 1,173 / 1,603 (variance), degree 3 sat at the 1,500 noise floor. Regularisation, early stopping and more data trade one for the other.", l: 5 },
+    { q: "Offline AUC is 0.90 and production is 0.70. What happened?", a: "Usually a leak or a skipped time split. I audit when each feature becomes known: a refund column filled in after the match took our no-show AUC from 0.71 to 0.905. Then I check for the same customer in train and test, preprocessing fitted before the split, and a test set that was tuned against.", l: 2 },
+    { q: "Walk me through backprop for a two-layer network.", a: "Forward: z1 = XW1 + b1, ReLU, z2 = a1W2 + b2, softmax, cross-entropy. Backward: softmax plus cross-entropy gives dz2 = (P − Y) / n, so dW2 = a1ᵀdz2; push back with dz2W2ᵀ, zero it where z1 was not positive, then dW1 = Xᵀdz1. I verify with a finite-difference gradient check: mine agreed to 1.82e-10.", l: 12 },
+    { q: "When do tree ensembles beat logistic regression, and when not?", a: "Trees win when the rule has thresholds and interactions: on kit upsell the forest scored 0.885 AUC against 0.788. When the rule is a smooth weighted sum, trees approximate slopes with steps and fit noise: on no-show logistic beat tuned boosting on all 10 paired folds. So I always run the linear baseline first.", l: 7 },
+    { q: "When would you use a small trained model instead of an LLM?", a: "When the labels are fixed and exist, volume or latency matter, inputs are tabular, or I need a tunable, calibrated score. Our TF-IDF classifier hit 91.0% near a 92% label-noise ceiling in 0.497 ms from a 23 KB file. I keep an LLM behind a 0.7 confidence gate for the 11% it is unsure about, and for brand-new categories.", l: 16 }
+  ],
+  toolsTitle: "Libraries and models",
+  tools: [
+    { t: "Libraries", items: ["scikit-learn", "PyTorch", "NumPy", "XGBoost", "LightGBM", "CatBoost"], l: 7 },
+    { t: "Classic models", items: ["Logistic regression", "Random forests", "Gradient boosting", "Isolation Forest", "k-means", "PCA"], l: 7 },
+    { t: "Evaluation", items: ["StratifiedKFold", "GroupKFold", "GridSearchCV", "CalibratedClassifierCV", "MLflow"], l: 11 },
+    { t: "Pipelines + monitoring", items: ["Pipeline", "ColumnTransformer", "TargetEncoder", "PSI"], l: 8 }
+  ],
+  mantra: "Beat an honest baseline on data the model never saw; a score that looks too good is usually a leak, not a breakthrough."
+};
 window.SHEETS["ai-1"] = {
   v: 3,
   title: "LLM", accent: "foundations",
