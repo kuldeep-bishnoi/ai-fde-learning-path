@@ -608,7 +608,7 @@ svg .t-n { fill: var(--ai); font: 600 12px var(--f-mono); }
 .pz-tbl { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; line-height: 1.35; }
 .pz-tbl th { text-align: left; font: 700 11.5px var(--f-display); letter-spacing: .03em; text-transform: uppercase; color: var(--cc); background: color-mix(in srgb, var(--c) 10%, transparent); padding: 6px 8px; }
 .pz-tbl th:first-child { border-radius: 8px 0 0 8px; } .pz-tbl th:last-child { border-radius: 0 8px 8px 0; }
-.pz-tbl th, .pz-tbl td { hyphens: auto; -webkit-hyphens: auto; overflow-wrap: break-word; }
+.pz-tbl th, .pz-tbl td { hyphens: auto; -webkit-hyphens: auto; overflow-wrap: anywhere; }
 .pz-tbl th { padding: 6px 6px !important; }
 .pz-tbl td { padding: 6px 6px; border-bottom: 1.5px dashed var(--pz-line); vertical-align: top; }
 .pz-tbl tr:last-child td { border-bottom: 0; }
@@ -678,6 +678,77 @@ svg .t-n { fill: var(--ai); font: 600 12px var(--f-mono); }
 .fx .sm-layer { animation: pzin .5s both; animation-delay: calc(var(--i) * 80ms); }
 @keyframes pzin { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: none; } }
 .pz-def-a, .pz-ex-a, .pz-f-a, .pz-c-a { display: block; }
+/* ---- concept-first sheet (v3) ---- */
+.s3 { gap: 16px; }
+.s3-head { display: grid; gap: 12px; text-align: center; padding: 4px 6px 2px; }
+.s3-def { max-width: 1060px; margin: 2px auto 0; padding: 14px 20px; border-radius: 14px; background: var(--pz-card); border: 2px solid var(--pz-line); text-align: left; font-size: 15.5px; line-height: 1.55; }
+.s3-def b.lab { display: block; font: 700 11.5px var(--f-mono); letter-spacing: .1em; text-transform: uppercase; color: #2f6fde; margin-bottom: 4px; }
+.s3-sec { font: 700 12.5px var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--pz-mut); margin: 6px 2px -4px; display: flex; align-items: center; gap: 10px; }
+.s3-sec::after { content: ""; flex: 1; height: 2px; background: var(--pz-line); }
+/* big picture */
+.s3-flow { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0; }
+.s3-ph { display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); margin-bottom: 4px; }
+.s3-ph span { margin: 0 6px; padding: 3px 0; border-bottom: 2px solid color-mix(in srgb, var(--c) 45%, transparent); font: 700 11px var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--cc); text-align: center; }
+.s3-st { position: relative; display: flex; flex-direction: column; gap: 4px; margin: 6px 7px 2px; padding: 10px 11px 11px; border-radius: 12px; background: color-mix(in srgb, var(--sc) 7%, var(--pz-card)); border: 2px solid color-mix(in srgb, var(--sc) 40%, transparent); }
+.s3-st:not(:last-child)::after { content: ""; position: absolute; right: -13px; top: 22px; border: 6px solid transparent; border-left: 8px solid var(--sc); }
+.s3-st .n { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--sc); color: #fff; font: 700 12px var(--f-display); }
+.s3-st b { font: 700 15px/1.2 var(--f-display); color: color-mix(in srgb, var(--sc) calc(100% - var(--pz-k)), #fff); }
+.s3-st span { font-size: 12.8px; line-height: 1.42; color: var(--pz-ink); }
+.pz .s3-st:hover, .pz .s3-st.lit, .s3-st.hot { background: color-mix(in srgb, var(--sc) 16%, var(--pz-card)); }
+/* concept cards */
+.s3-grid { columns: 3 380px; column-gap: 16px; }
+.s3-grid > .pz { break-inside: avoid; margin: 0 0 16px; display: flex; width: 100%; }
+.cz-what { margin: 0; font-size: 14px; line-height: 1.5; }
+.cz-lab { font: 700 11px var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--cc); margin: 2px 0 -3px; }
+.cz-how { margin: 0; padding: 0; list-style: none; counter-reset: cz; display: grid; gap: 4px; }
+.cz-how li { counter-increment: cz; display: grid; grid-template-columns: 22px 1fr; gap: 7px; font-size: 13px; line-height: 1.42; }
+.cz-how li::before { content: counter(cz); width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 15%, transparent); color: var(--cc); font: 700 11px var(--f-display); margin-top: 1px; }
+.cz-tips { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
+.cz-tips li { display: grid; grid-template-columns: 18px 1fr; gap: 6px; font-size: 13px; line-height: 1.42; }
+.cz-tips li::before { content: "✓"; color: color-mix(in srgb, #1f9d55 calc(100% - var(--pz-k)), #fff); font-weight: 800; }
+.cz-watch { padding: 8px 11px; border-radius: 10px; background: color-mix(in srgb, #e8a10c 13%, transparent); border-left: 4px solid #e8a10c; font-size: 13px; line-height: 1.42; }
+.cz-watch::before { content: "Watch out  "; font: 700 11px var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: color-mix(in srgb, #8a5a00 calc(100% - var(--pz-k)), #fff); }
+.cz-ev { display: block; padding: 7px 11px; border-radius: 10px; background: color-mix(in srgb, #2f6fde 8%, transparent); font-size: 12.8px; line-height: 1.42; color: var(--pz-ink); }
+.cz-ev::before { content: "From the lesson's run  "; font: 700 11px var(--f-mono); letter-spacing: .06em; text-transform: uppercase; color: color-mix(in srgb, #2f6fde calc(100% - var(--pz-k)), #fff); }
+.cz-fx { display: grid; gap: 5px; }
+.cz-fx .pz-f { font-size: 14px; }
+.cz-fx p { margin: 0; font-size: 12.8px; line-height: 1.42; color: var(--pz-mut); }
+.cz-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 0; }
+.cz-flow span { padding: 4px 9px; border-radius: 8px; background: color-mix(in srgb, var(--c) 11%, var(--pz-card)); border: 1.5px solid color-mix(in srgb, var(--c) 40%, transparent); font-size: 12px; font-weight: 600; }
+.cz-flow i { font-style: normal; color: var(--cc); padding: 0 5px; font-weight: 700; }
+.pz-h .cz-go { font: 600 12px var(--f-mono); letter-spacing: 0; text-transform: none; padding: 2px 8px; border-radius: 99px; background: color-mix(in srgb, var(--c) 14%, transparent); }
+.cz-more { font: 600 12px var(--f-mono); color: var(--cc); text-decoration: none; margin-top: auto; align-self: flex-end; }
+.s3 .pz-tbl { font-size: 12.5px; }
+.s3 .pz-tbl td:first-child { font-weight: 600; }
+/* bottom panels */
+.s3-two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+.s3-dec { display: grid; gap: 6px; }
+.s3-dec a { display: grid; grid-template-columns: 1fr 22px 1.25fr; gap: 6px; align-items: center; padding: 7px 10px; border-radius: 10px; background: color-mix(in srgb, var(--c) 7%, transparent); font-size: 13px; line-height: 1.38; }
+.s3-dec .ar { color: var(--cc); font-weight: 800; text-align: center; }
+.s3-dec .th { font-weight: 600; }
+.s3-gl { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
+.s3-gl div { font-size: 12.8px; line-height: 1.38; padding: 3px 0; border-bottom: 1.5px dashed var(--pz-line); }
+.s3-gl b { color: var(--cc); }
+.s3-qa { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 10px; }
+.s3-qa a { display: grid; gap: 4px; padding: 10px 13px; border-radius: 12px; background: color-mix(in srgb, var(--c) 7%, transparent); }
+.s3-qa b { font: 700 14px/1.35 var(--f-display); } .s3-qa b::before { content: "Q  "; color: var(--cc); }
+.s3-qa span { font-size: 13px; line-height: 1.5; } .s3-qa span::before { content: "A  "; font-weight: 800; color: color-mix(in srgb, #1f9d55 calc(100% - var(--pz-k)), #fff); }
+@media (max-width: 1100px) { .s3-flow, .s3-ph { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; } .s3-ph { display: none; } .s3-st:nth-child(4n)::after { display: none; } }
+@media (max-width: 760px) {
+  .s3-flow { grid-template-columns: 1fr !important; } .s3-st:not(:last-child)::after { right: auto; left: 22px; top: auto; bottom: -15px; border: 6px solid transparent; border-top: 8px solid var(--sc); display: block !important; }
+  .s3-two, .s3-gl, .s3-dec a { grid-template-columns: 1fr; } .s3-dec .ar { text-align: left; } .s3-qa { grid-template-columns: 1fr; } .s3-def { font-size: 14.5px; padding: 12px 14px; }
+}
+@media print {
+  @page s3 { size: A4 portrait; margin: 8mm; }
+  .sheet:has(.s3) { page: s3; width: 1080px !important; zoom: .67 !important; }
+  .s3-grid { columns: 2 !important; column-gap: 12px !important; } .s3-grid > .pz { margin: 0 0 12px !important; break-inside: avoid; }
+  .s3 .s3-flow, .s3 .s3-ph { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; } .s3 .s3-ph { display: none !important; } .s3 .s3-st:nth-child(4n)::after { display: none !important; }
+  .s3 .pz-mantra { grid-template-columns: 1fr !important; } .s3-two { grid-template-columns: 1fr 1fr !important; } .s3-gl { grid-template-columns: 1fr 1fr !important; }
+  .s3-flow, .s3-ph { grid-template-columns: repeat(var(--n), minmax(0, 1fr)) !important; } .s3-ph { display: grid !important; }
+  .s3-st:not(:last-child)::after { right: -13px !important; left: auto !important; top: 22px !important; bottom: auto !important; border: 6px solid transparent !important; border-left: 8px solid var(--sc) !important; display: block !important; }
+  .s3-dec a { grid-template-columns: 1fr 22px 1.25fr !important; } .s3-qa { grid-template-columns: 1fr 1fr !important; }
+  .s3 .pz-low { break-before: auto; } .s3-grid > .pz, .s3-qa a, .s3-dec a { break-inside: avoid; }
+}
 /* whole-stack map */
 .sm-poster .hero { margin: 0 0 4px; } .sm-poster .sm-flow, .sm-poster .sm-lab, .sm-poster .sm-tile { background: var(--pz-card); border: 2px solid var(--pz-line); box-shadow: 3px 4px 0 color-mix(in srgb, var(--tc, #2f6fde) 16%, transparent); }
 .sm-poster .sm-tile { border-top: 4px solid var(--tc); } .sm-poster .sm-node .dot { width: 46px; height: 46px; font-size: 22px; border-width: 2.5px; background: var(--pz-card); }
@@ -1419,6 +1490,46 @@ details.plan[open] > summary::after { content: "  ▴ hide"; }
   var sheetTimer = null;
   function SH(id) { return window.SHEETS && window.SHEETS[id]; }
   function lesLink(m, l) { return "#" + m.id + "/" + l; }
+  function renderSheet3(m, s, nav) {
+    var C = ["#2f6fde", "#1f9d55", "#e8730c", "#7b4ddb", "#d64545", "#0f9b8e", "#c0398a", "#c48a00", "#0e8fb0", "#475569"];
+    var L = function (l) { return l ? ' data-l="' + l + '" href="' + lesLink(m, l) + '"' : ""; };
+    var A = function (cls, l, inner) { return l ? '<a class="' + cls + '"' + L(l) + ">" + inner + "</a>" : '<div class="' + cls + '">' + inner + "</div>"; };
+    var table = function (cols, rows) { return '<div class="pz-tw"><table class="pz-tbl"><thead><tr>' + cols.map(function (c) { return "<th>" + esc(c) + "</th>"; }).join("") + "</tr></thead><tbody>" + rows.map(function (r) { var cs = Array.isArray(r) ? r : r.c, l = Array.isArray(r) ? 0 : r.l; return "<tr" + (l ? ' data-l="' + l + '" data-href="' + lesLink(m, l) + '" tabindex="0"' : "") + ">" + cs.map(function (c) { return "<td>" + (c && typeof c === "object" ? '<span class="pz-cell ' + esc(c.s || "") + '">' + esc(c.v) + "</span>" : esc(c)) + "</td>"; }).join("") + "</tr>"; }).join("") + "</tbody></table></div>"; };
+    var n = 0;
+    var panel = function (cls, color, title, body, l) { n++; return '<section class="pz ' + cls + '" style="--c:' + color + ";--i:" + n + '"><h2 class="pz-h"><span class="no">' + n + "</span>" + esc(title) + (l ? '<a class="ic cz-go"' + L(l) + ' title="Open the lesson">L' + l + " →</a>" : "") + "</h2>" + body + "</section>"; };
+    var h = nav + '<article class="poster s3" lang="en">';
+    h += '<header class="s3-head"><div class="pz-title"><span class="ey">' + esc(m.num) + " · cheat sheet · " + m.lessons.length + " lessons</span><h1>" + esc(s.title) + (s.accent ? ' <span class="acc">' + esc(s.accent) + "</span>" : "") + '</h1><span class="pz-tag">' + esc(s.tag) + '</span></div><p class="s3-def"><b class="lab">In one paragraph</b>' + esc(s.def) + "</p></header>";
+    if (s.flow) {
+      var st = s.flow.steps, phs = [];
+      st.forEach(function (x) { var last = phs[phs.length - 1]; if (x.ph && (!last || last.t !== x.ph)) phs.push({ t: x.ph, n: 1 }); else if (x.ph) last.n++; });
+      var ph = phs.length ? '<div class="s3-ph" style="--n:' + st.length + '">' + phs.map(function (p) { return '<span style="grid-column: span ' + p.n + '">' + esc(p.t) + "</span>"; }).join("") + "</div>" : "";
+      h += panel("pzp-pipe", "#0e8fb0", s.flow.title, ph + '<div class="s3-flow" style="--n:' + st.length + '">' + st.map(function (x, k) { return '<a class="s3-st" style="--sc:' + C[k % C.length] + '"' + L(x.l) + '><span><span class="n">' + (k + 1) + "</span></span><b>" + esc(x.t) + "</b><span>" + esc(x.d) + "</span></a>"; }).join("") + "</div>");
+    }
+    h += '<div class="s3-sec">Every part, explained</div><div class="s3-grid">';
+    (s.concepts || []).forEach(function (c, k) {
+      var b = '<p class="cz-what">' + esc(c.what) + "</p>";
+      if (c.mini && c.mini.type === "flow") b += '<div class="cz-flow">' + c.mini.items.map(function (x) { return "<span>" + esc(x) + "</span>"; }).join("<i>→</i>") + "</div>";
+      if (c.how) b += '<div class="cz-lab">How it works</div><ol class="cz-how">' + c.how.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ol>";
+      if (c.formula) b += '<div class="cz-fx"><div class="pz-f">' + esc(c.formula.f) + "</div>" + (c.formula.note ? "<p>" + esc(c.formula.note) + "</p>" : "") + "</div>";
+      if (c.options) b += '<div class="cz-lab">' + esc(c.options.title || "Options") + "</div>" + table(c.options.cols, c.options.rows);
+      if (c.mini && c.mini.type === "table") b += '<div class="cz-lab">' + esc(c.mini.title || "Real example") + "</div>" + table(c.mini.cols, c.mini.rows);
+      if (c.code) b += '<pre class="pz-code">' + hlCode(c.code) + "</pre>";
+      if (c.tips) b += '<div class="cz-lab">Best practice</div><ul class="cz-tips">' + c.tips.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul>";
+      if (c.watch) b += '<div class="cz-watch">' + esc(c.watch) + "</div>";
+      if (c.ev) b += A("cz-ev", c.ev.l, esc(c.ev.t));
+      h += panel("cz", C[k % C.length], c.t, b, c.l);
+    });
+    h += "</div>";
+    if (s.compare) h += panel("pzp-vs", "#e8730c", s.compare.title, table(s.compare.cols, s.compare.rows));
+    var dec = s.decide ? panel("dec", "#7b4ddb", "Decision guide: if this, do that", '<div class="s3-dec">' + s.decide.map(function (x) { return "<a" + L(x.l) + '><span>' + esc(x["if"]) + '</span><span class="ar">→</span><span class="th">' + esc(x.then) + "</span></a>"; }).join("") + "</div>") : "";
+    var gl = s.glossary ? panel("gl", "#0f9b8e", "Glossary", '<div class="s3-gl">' + s.glossary.map(function (x) { return "<div><b>" + esc(x.t) + "</b>: " + esc(x.d) + "</div>"; }).join("") + "</div>") : "";
+    if (dec || gl) h += '<div class="s3-two">' + dec + gl + "</div>";
+    if (s.qa) h += panel("qa", "#2563eb", "Interview questions, answered", '<div class="s3-qa">' + s.qa.map(function (x) { return "<a" + L(x.l) + "><b>" + esc(x.q) + "</b><span>" + esc(x.a) + "</span></a>"; }).join("") + "</div>");
+    if (s.tools) h += panel("pzp-tools", "#8a5a12", s.toolsTitle || "Tools you'll meet", '<div class="pz-tools" style="grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))">' + s.tools.map(function (g) { return A("g", g.l, "<b>" + esc(g.t) + '</b><span class="chips">' + g.items.map(function (x) { return "<span>" + esc(x) + "</span>"; }).join("") + "</span>"); }).join("") + "</div>");
+    h += '<footer class="pz-mantra"><div style="grid-column: span 2"><small>Remember this</small><p>' + esc(s.mantra || "") + '</p></div><div class="pz-les">' + m.lessons.map(function (l, k) { return '<a data-l="' + (k + 1) + '" href="' + lesLink(m, k + 1) + '" title="' + esc(l.t) + '">L' + (k + 1) + "</a>"; }).join("") + "</div></footer>";
+    h += '<p class="sh-peek" aria-live="polite"></p>';
+    return h + "</article></div>";
+  }
   function renderSheet(m) {
     var s = SH(m.id), i = MODS.indexOf(m);
     if (!s) return '<div class="t-' + m.track + '"><nav class="crumb"><a href="#home">Home</a> › <a href="#' + m.id + '">' + esc(m.title) + '</a></nav><p>No cheat sheet for this module yet.</p></div>';
@@ -1435,6 +1546,7 @@ details.plan[open] > summary::after { content: "  ▴ hide"; }
     var h = '<div class="sheet t-' + m.track + '">';
     h += '<nav class="crumb"><a href="#home">Home</a> › <a href="#sheets">Cheat sheets</a> › <span>' + esc(m.num) + "</span></nav>";
     h += '<div class="sh-tools"><a class="btn" href="#sheets">▦ Whole stack</a>' + (prev ? '<a class="btn" href="#' + prev.id + '/sheet">← ' + esc(prev.num) + "</a>" : "") + (next ? '<a class="btn" href="#' + next.id + '/sheet">' + esc(next.num) + " →</a>" : "") + '<span class="sp"></span><a class="btn" href="#' + m.id + '">Open module</a><button type="button" class="btn primary" data-print>⎙ Print / PDF</button></div>';
+    if (s.v === 3) return renderSheet3(m, s, h);
     h += '<article class="poster" lang="en">';
     var bub = s.bubbles || [];
     h += '<header class="pz-head">' + (bub[0] ? '<div class="pz-bub l"><span class="who" aria-hidden="true">🧑‍💻</span><p>' + esc(bub[0]) + "</p></div>" : "<div></div>") + '<div class="pz-title"><span class="ey">' + esc(m.num) + " · cheat sheet · " + m.lessons.length + " lessons</span><h1>" + esc(s.title) + (s.accent ? ' <span class="acc">' + esc(s.accent) + "</span>" : "") + '</h1><span class="pz-tag">' + esc(s.tag) + "</span></div>" + (bub[1] ? '<div class="pz-bub r"><span class="who" aria-hidden="true">🤖</span><p>' + esc(bub[1]) + "</p></div>" : "<div></div>") + "</header>";
@@ -1477,8 +1589,8 @@ details.plan[open] > summary::after { content: "  ▴ hide"; }
   }
   function sheetTile(id) {
     var k = find(id); if (k < 0) return ""; var m = MODS[k], s = SH(id);
-    var chain = s && s.pipe ? '<span class="chain">' + s.pipe.steps.map(function (x) { return "<span>" + esc(x.i || "") + " " + esc(x.t) + "</span>"; }).join("") + "</span>" : "";
-    return '<a class="sm-tile t-' + m.track + '" href="#' + id + (s ? "/sheet" : "") + '"><span class="k">' + esc(m.num) + '</span><b>' + esc(m.title) + "</b><p>" + (s ? esc(s.what ? s.what.d : s.tag) : m.lessons.length + " lessons · " + (m.questions || []).length + " questions") + "</p>" + chain + '<span class="go">' + (s ? "Open sheet →" : "Open →") + "</span></a>";
+    var pp = s && (s.pipe || s.flow); var chain = pp ? '<span class="chain">' + pp.steps.map(function (x) { return "<span>" + (x.i ? esc(x.i) + " " : "") + esc(x.t) + "</span>"; }).join("") + "</span>" : "";
+    return '<a class="sm-tile t-' + m.track + '" href="#' + id + (s ? "/sheet" : "") + '"><span class="k">' + esc(m.num) + '</span><b>' + esc(m.title) + "</b><p>" + (s ? esc(s.what ? s.what.d : s.def || s.tag) : m.lessons.length + " lessons · " + (m.questions || []).length + " questions") + "</p>" + chain + '<span class="go">' + (s ? "Open sheet →" : "Open →") + "</span></a>";
   }
   function renderStackMap() {
     var h = '<div class="stackmap t-ai"><nav class="crumb"><a href="#home">Home</a> › <span>Cheat sheets</span></nav><article class="poster sm-poster">';
@@ -1492,7 +1604,7 @@ details.plan[open] > summary::after { content: "  ▴ hide"; }
     var sheet = main.querySelector(".sheet"), flow = main.querySelector(".sm-flow");
     var box = sheet || main.querySelector(".stackmap"); if (box && !REDUCED && document.visibilityState === "visible") box.classList.add("fx");
     if (REDUCED) return;
-    var steps = sheet ? sheet.querySelectorAll(".pz-step") : flow ? flow.querySelectorAll(".sm-node") : [];
+    var steps = sheet ? sheet.querySelectorAll(".pz-step, .s3-st") : flow ? flow.querySelectorAll(".sm-node") : [];
     if (!steps.length) return;
     var k = 0, per = sheet ? 1400 : 7000 / steps.length;
     function tick() { if (!steps[0].isConnected) { clearInterval(sheetTimer); return; } steps.forEach(function (s, j) { s.classList.toggle("hot", j === k); }); k = (k + 1) % steps.length; }
