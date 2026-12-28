@@ -549,7 +549,7 @@ Away ground: Southam Rangers | Competition: League | Adult: £34 | Over 65: £26
           "The supporter handbook written for this course, line by line: headings (#, ##, ###), short sections, and an 8-row price table. Note the three sections all called Refunds: home, away and cup.",
           "Recursive splitting at 400 characters, as in lesson 4, makes 6 chunks (R1 to R6). The red lines are cuts that separate things that belong together: the home “### Refunds” heading ends R1 while its text starts R2, and the price table is cut after its sixth row.",
           "R5 holds the last two table rows without the header. For the Southam Rangers Over 65 price it is the top hit (0.636), but Qwen cannot tell which £ column is which.",
-          "Cutting by headings instead (MarkdownHeaderTextSplitter): one chunk per ### section, 9 chunks. Each chunk can carry its heading path, such as Away &gt; Refunds.",
+          "Cutting by headings instead (MarkdownHeaderTextSplitter): one chunk per ### section, 9 chunks. Each chunk can carry its heading path, such as Away > Refunds.",
           "The three Refunds sections start with almost the same sentence. With the cuts alone, Qwen answered the home-refund question with the away figure, 21 days. With the heading path written into each chunk it answered 14 days.",
           "For the table, one chunk per row with the column names repeated: “Over 65: £26” now sits next to “Southam Rangers”. It is the top hit (0.767) and Qwen answers £26.",
           "The score on all 16 questions about the 4 course documents: recursive 11 correct, structure cuts alone 9, cuts plus heading path 15, plus table rows 15. The cuts alone were not enough: the heading path did most of the work."

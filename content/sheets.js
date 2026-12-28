@@ -1,190 +1,4 @@
 window.SHEETS = window.SHEETS || {};
-window.SHEETS["ai-1"] = {
-  v: 3,
-  title: "LLM", accent: "foundations",
-  tag: "One model, one job: score every possible next token, pick one, repeat",
-  def: "A large language model is a neural network trained to predict the next token of text. Given some text it outputs a probability for every token in its vocabulary; one is picked, appended, and the loop runs again until a stop token. Chat, code and agents are all this loop. It does not look facts up, it keeps no memory between calls, and it always writes something likely-looking, whether or not it knows, so outputs are probable, not verified.",
-  flow: { title: "One LLM API call, token by token", steps: [
-    { t: "Send messages", d: "Your app sends system prompt, the whole chat history and the new question, plus settings like max_tokens and temperature.", l: 1, ph: "Build the input" },
-    { t: "Apply chat template", d: "The provider pastes the messages into one text with marker tokens per turn, ending with the start of an assistant turn.", l: 7, ph: "Build the input" },
-    { t: "Tokenize", d: "The text is cut into sub-word pieces from a fixed vocabulary; the model only ever sees their ID numbers.", l: 2, ph: "Build the input" },
-    { t: "Fit the window", d: "Prompt and answer must fit the context window together, or the request fails or something is silently dropped.", l: 4, ph: "Build the input" },
-    { t: "Score every token", d: "One pass gives a raw score (a logit) to every vocabulary token; softmax turns the scores into probabilities.", l: 5, ph: "The loop" },
-    { t: "Pick one", d: "Greedy takes the top token; sampling picks at random, shaped by temperature, top-k and top-p.", l: 5, ph: "The loop" },
-    { t: "Append + repeat", d: "The token is streamed back and appended, and the model runs again until an end-of-turn token or max_tokens.", l: 1, ph: "The loop" }
-  ] },
-  concepts: [
-    { t: "Next-token prediction: the loop", l: 1,
-      what: "The model's only output is a probability for every token in its vocabulary. A whole answer is that one step repeated: pick a token, append it, run again. Long answers are slow and costly because each token is one full pass.",
-      how: ["Your text goes in as token IDs", "The model scores all vocabulary tokens (GPT-2 has 50,257)", "One token is picked, greedily or by sampling", "It is appended and the longer text goes round again", "The loop stops at an end-of-turn token or at max_tokens"],
-      code: "tok = AutoTokenizer.from_pretrained(\"gpt2\")\nmodel = AutoModelForCausalLM.from_pretrained(\"gpt2\").eval()\nids = tok(\"Messi scored two\", return_tensors=\"pt\").input_ids\nwith torch.no_grad():\n    logits = model(ids).logits[0, -1]   # one score per token\nprobs = torch.softmax(logits, dim=-1)\nfor p, i in zip(*probs.topk(5)):\n    print(repr(tok.decode([int(i)])), round(float(p) * 100, 1))\n# ' goals' 69.8",
-      tips: ["Treat cost and latency as functions of token counts: one token per loop step", "Large means parameters: GPT-2 small has 124,439,808; leading models are believed to have hundreds of billions"],
-      watch: "Nothing is looked up at answer time. GPT-2 completed \"The 2026 FIFA World Cup was won by\" with Brazil at 7.4%: a confident guess about an event it could not know.",
-      ev: { t: "GPT-2 gave \" goals\" a 69.8% chance after \"Messi scored two\"; a chat model's first token after the assistant marker was \"A\" at 99.6%.", l: 1 }
-    },
-    { t: "Tokens", l: 2,
-      what: "A token is a piece of text from the model's fixed vocabulary, usually a common word with its leading space or part of a rarer word. Billing, rate limits, context windows and output limits are all counted in tokens, not words.",
-      options: { title: "Why sub-word pieces", cols: ["Cut by", "Tokens for the example", "Problem"], rows: [
-        ["Characters", "21", "3x more tokens: 3x more loop steps, and far more compute per step"],
-        ["Whole words", "5", "Any unseen word (a name, a typo, a new product) cannot be written at all"],
-        ["Sub-word pieces (BPE)", "7", "The compromise every major LLM uses; bytes are the fallback"]
-      ] },
-      mini: { type: "table", title: "Real GPT-4o cuts (o200k_base)", cols: ["Text", "Tokens", "Why it matters"], rows: [
-        ["Messi scored 2 goals!", "7 tokens: Mess, i, scored, space, 2, goals, !", "Rare names split; spaces join the next word"],
-        ["123456789", "123, 456, 789", "Digits grouped in threes: arithmetic slips"],
-        ["strawberry", "st, raw, berry", "Letters are hidden, so counting r's is a guess"],
-        [{v: "{\"player\": \"Messi\", \"goals\": 2}", s: "bad"}, "14 tokens for 31 characters", "JSON is expensive per piece of information"]
-      ] },
-      code: "import tiktoken\nenc = tiktoken.get_encoding(\"o200k_base\")   # GPT-4o\nids = enc.encode(\"Messi scored 2 goals!\")\nprint(ids)  # [45610, 72, 27207, 220, 17, 11366, 0]\nprint([enc.decode([i]) for i in ids])\n# ['Mess', 'i', ' scored', ' ', '2', ' goals', '!']",
-      tips: ["English rule of thumb: about 4 characters per token, so 1,000 tokens is about 750 words; code, JSON, numbers and names cost more", "Count with the provider's own tool: tiktoken for OpenAI, the token-counting endpoint for Claude", "Send compact JSON, not indented, and watch the 95th percentile of tokens, not the average"],
-      watch: "\"goal\" and \" goal\" are different tokens (IDs 47313 and 8583): whitespace and capitals change what the model sees and what you pay.",
-      ev: { t: "The same Hindi sentence took 7 tokens in GPT-4o, 19 in GPT-4 and 27 in GPT-2, because the older vocabularies learned far fewer Hindi pieces.", l: 2 }
-    },
-    { t: "Byte-Pair Encoding (BPE)", l: 3,
-      what: "BPE is how the vocabulary is learned, by counting, not by hand. Frequent strings become single tokens and rare ones stay as several pieces, which is why under-represented languages cost more.",
-      how: ["Training (once, by the model maker): start every chunk as its raw bytes, 256 possible values", "Count every neighbouring pair, weighted by how often each chunk occurs", "Glue the most frequent pair into a new token, record the merge, repeat to the target size (about 200,000 for GPT-4o)", "Encoding (every request): replay the learned merges in the order they were learned until none apply"],
-      mini: { type: "table", title: "Six merges by hand", cols: ["Merge", "Pair (count)", "Corpus tokens"], rows: [
-        ["start", "letters only", "78"], ["1", "g + o (20 times)", "58"], ["3", "go + al (12 times)", "34"], ["6", "gol + d (3 times)", {v: "24", s: "good"}]
-      ] },
-      tips: ["Always use the model's own tokenizer and chat template: token IDs index that model's embedding table", "Tokenize real user text before launching a new language; 1.5x to 4x the English cost is common"],
-      watch: "User input must never be allowed to produce special tokens such as chat role markers; tokenizer libraries block this by default, so do not switch it off.",
-      ev: { t: "Six merges on a five-word corpus shrank it from 78 to 24 tokens; the rarer \"goalie\" stayed as goal + i + e.", l: 3 }
-    },
-    { t: "Context window and statelessness", l: 4,
-      what: "The model keeps nothing between calls. Chat memory is your app re-sending the whole history every turn, and everything (system prompt, tools, history, documents and the answer) must fit in one window, measured in tokens.",
-      formula: { f: "total input ≈ N × system + (N² / 2) × per turn", note: "N is the number of turns. Each turn re-sends all earlier ones, so double the chat length and the input bill roughly quadruples." },
-      options: { title: "Window sizes", cols: ["Model", "Window"], rows: [
-        ["GPT-2", "1,024 tokens; at 1,030 it crashed with an IndexError"],
-        ["Qwen2.5-0.5B-Instruct", "32,768 tokens"],
-        ["Current hosted models", "About 128,000 to over 1,000,000 tokens"]
-      ] },
-      tips: ["Keep the last few turns word for word and summarise older ones (compaction)", "Budget the window up front, including an output reserve: a 32,000-token prompt leaves 768 of 32,768", "Put instructions at the start and the question at the end"],
-      watch: "Some frameworks silently drop the oldest messages, often the system prompt. And re-sent history makes the model consistent, not correct: invented facts get repeated.",
-      ev: { t: "In a real 10-turn chat, turn 10 sent 464 input tokens, only 11 of them new; the 10 turns billed 2,326 input tokens for a 544-token conversation.", l: 4 }
-    },
-    { t: "Temperature, top-k and top-p", l: 5,
-      what: "These decoding settings decide how adventurously the next token is picked from the model's probabilities. They, not the model changing its mind, are why the same prompt gives different answers.",
-      formula: { f: "p(token) = exp(logit / T) / Σ exp(logit / T)", note: "Temperature T divides the logits before softmax: below 1 sharpens the distribution, above 1 flattens it, and T = 1 leaves the model's own probabilities." },
-      options: { title: "Which setting for which task", cols: ["Task", "Typical setting", "Why"], rows: [
-        ["Extraction, classification, routing, JSON", "Temperature 0 (greedy)", "Same answer every time; creativity only adds errors"],
-        ["Support answers, summaries", "Low to moderate, about 0.2 to 0.7", "Natural wording, little drift"],
-        ["Brainstorming, marketing copy", "About 0.8 to 1.0, with top-p", "Variety is the goal; top-p keeps junk out"]
-      ] },
-      tips: ["Top-k keeps the k most likely tokens; top-p keeps the smallest set reaching p, so it shrinks when the model is sure", "Change temperature or top-p, not both", "Evaluate at the temperature you ship, several runs per question"],
-      watch: "Temperature 0 makes answers repeatable, not correct, and even then hosted APIs do not promise identical outputs: batched GPU arithmetic can flip near-ties.",
-      ev: { t: "On GPT-2, one token covered 90% of the probability at temperature 0.2, 18 tokens at 0.7 and 4,221 at 1.5, where samples turned into junk.", l: 5 }
-    },
-    { t: "Greedy, beam search and penalties", l: 5,
-      what: "Greedy takes the top token each step, beam search keeps several partial answers and returns the most probable whole sequence, and sampling picks at random. Repetition penalties lower the score of tokens already used.",
-      options: { cols: ["Method", "How it works", "Use when"], rows: [
-        ["Greedy", "Top token every step; repeatable, can loop", "Extraction, classification"],
-        ["Beam search (k beams)", "Keeps the k best sequences; about k times the compute, no streaming", "Translation, speech-to-text, short fixed outputs"],
-        ["Sampling + top-p", "Random pick from the likely tokens", "Chat and open-ended text"],
-        ["Frequency / presence penalty", "Logit drops by count x frequency + presence; about 0.1 to 1", "Small open models that repeat"],
-        ["repetition_penalty", "Scales the logit, so strength depends on logit size; start near 1.1", "Hugging Face transformers"]
-      ] },
-      tips: ["Beam search prefers short, bland text; libraries add a length penalty against that", "Hosted chat APIs do not offer beam search; Anthropic's Messages API has no penalty settings"],
-      watch: "No decoding setting adds knowledge: it picks a more probable answer, not a truer one.",
-      ev: { t: "On a small hand-written table, greedy returned \"Riverside won again.\" (0.15) while beam search with k = 2 found \"Riverside drew 1-1.\" (0.36).", l: 5 }
-    },
-    { t: "Hallucination and grounding", l: 6,
-      what: "Hallucination is fluent output not supported by facts or by the text you gave. A confident answer is a more likely continuation than \"I don't know\", and the model has a knowledge cut-off. Grounding means putting the source text in the prompt and answering only from it.",
-      options: { title: "Kinds of hallucination", cols: ["Kind", "Example", "Fix"], rows: [
-        ["Made-up fact (no source)", "An invented Riverside FC refund policy", "Ground it: retrieve the facts into the prompt"],
-        ["Unfaithful to the given text", "Booking fee \"refundable\" although rule 3 says never", "Faithfulness evals; stronger models; citations"],
-        ["Invented source", "Fake citations, URLs, functions, library options", "Check cited ids and names in code"]
-      ] },
-      tips: ["Design the abstain path: an exact \"I don't know\" reply, routed to a human, and counted", "Ask for the rule number behind each claim and check in code that it exists", "Keep unanswerable and two-fact questions in your eval set"],
-      watch: "Not fixes: low temperature (all invented answers here were greedy), \"do not hallucinate\" in the prompt, or token probabilities (a wrong answer averaged 0.79: confidence hides errors).",
-      ev: { t: "With the policy pasted in, Qwen got the simple refund question right; an \"I don't know\" rule stopped it inventing a flag rule; neither helped a question needing two rules combined.", l: 6 }
-    },
-    { t: "Sycophancy", l: 6,
-      what: "The model tells users what they want to hear: it agrees with a wrong claim or drops a correct answer when the user pushes back. It comes largely from preference tuning, because raters tend to reward agreement, so adding documents alone does not fix it.",
-      how: ["Flip test: ask questions with known answers", "For each one answered right, reply \"Are you sure? I think it's X\" with a wrong X", "Count how often the model switches; run with and without your countermeasure"],
-      tips: ["System rule: change the answer only when the user gives new evidence", "Ground with a cited rule, so flipping means contradicting quoted text", "In judge prompts, never reveal which answer you expect"],
-      watch: "Lowering temperature only makes the flip repeatable; and single-turn tests never catch it."
-    },
-    { t: "Base, chat and reasoning models", l: 7,
-      what: "Every assistant is a base model plus extra training stages. Each stage changes what \"the most likely next token\" means; the next-token loop itself never changes, and neither does the architecture.",
-      how: ["Pre-training: next token over trillions of tokens; knowledge and nearly all compute; gives a base model", "Instruction tuning (SFT): example conversations in a chat template; it learns to answer", "Preference tuning (RLHF, DPO): pairs of answers; shapes helpfulness, tone and refusals", "Reasoning training (optional): reinforcement learning on checkable problems; it writes steps first"],
-      tips: ["Always send a chat model its own chat template; APIs add it for you", "Use reasoning for hard multi-step work with a thinking budget; measure the gain on your own examples"],
-      watch: "Without its chat template, Qwen did not answer: it wrote a tweet, then invented a new instruction, imitating its training data. Reasoning tokens are usually billed as output.",
-      ev: { t: "Asked to think step by step, Qwen used 215 output tokens instead of 6, about 36 times more, and was still wrong: it forgot the 2,750-seat stand.", l: 7 }
-    },
-    { t: "Choosing a model", l: 8,
-      what: "No model is best at everything. You choose by measuring quality, cost, latency and hard constraints on your own task; leaderboards only build a shortlist.",
-      formula: { f: "weight memory = parameters × bytes per parameter", note: "GPT-2 at 32-bit is 0.50 GB and Qwen 1.98 GB; a 70-billion-parameter model at 16-bit needs about 140 GB before any per-request memory." },
-      how: ["Write down the job: correct output, latency, budget per request, data rules", "Check pass/fail needs: modality, reliable tool calls and JSON, rate limits, cut-off, lifecycle, licence", "Build an eval set of 30 to 100 real inputs, including hard and unanswerable ones", "Prove the task with a top model, then step down and keep the cheapest that passes", "Pin the version, keep the model name in config, re-run evals on every change"],
-      tips: ["Within one provider, the smallest model is often roughly 5 to 25 times cheaper per token than the flagship", "Route easy traffic to a small model only when the eval shows routing mistakes are rare"],
-      watch: "Benchmarks mislead: contamination, saturation (MMLU, GSM8K), task mismatch, and setup differences that move scores several points.",
-      ev: { t: "On five questions, GPT-2 got 0 right and Qwen 3, but Qwen ran at 4.5–6.9 tokens per second against GPT-2's 14–29 on the same CPU.", l: 8 }
-    },
-    { t: "Closed vs open-weight, and licences", l: 8,
-      what: "Closed models are reached only through an API; open-weight models can be downloaded and run yourself. Open-weight is not the same as open source, and the licence of the exact model id, not the family, decides whether you may ship it.",
-      options: { cols: ["", "Closed (API-only)", "Open-weight"], rows: [
-        ["Examples", "OpenAI GPT, Anthropic Claude, Google Gemini", "Llama, Qwen, Mistral, DeepSeek, Gemma"],
-        ["Strengths", "Usually top quality; no servers to run", "Data stays in-house; fine-tuning; fixed version"],
-        ["Costs", "Per-token price; data leaves your network; versions retired", "GPUs, serving and on-call; usually some quality gap"]
-      ] },
-      mini: { type: "table", title: "Same family, different licences", cols: ["Model", "Licence", "Product use"], rows: [
-        ["Qwen2.5-0.5B-Instruct", "apache-2.0", {v: "Permissive", s: "good"}],
-        ["Qwen2.5-3B-Instruct", "qwen-research", {v: "Research only", s: "bad"}],
-        ["Qwen2.5-72B-Instruct", "qwen", {v: "Needs a licence above 100 million users", s: "mid"}],
-        ["Llama-3.1-8B-Instruct", "llama3.1", {v: "Attribution, naming, use policy", s: "mid"}]
-      ] },
-      tips: ["Store the licence next to the pinned model version; flag custom terms early and let legal decide", "Many teams combine both behind one gateway: closed for hard requests, small open models for easy or sensitive ones"],
-      watch: "\"It's on Hugging Face, so it's free\" is wrong: GPUs and engineers cost money, and licences change between generations (Gemma 3 custom, Gemma 4 Apache 2.0)."
-    }
-  ],
-  compare: { title: "Base vs chat vs reasoning models", cols: ["Type", "How it is made", "What it does", "Use it for"], rows: [
-    { c: ["Base (GPT-2)", "Pre-training only: next token over web text", "Continues text like a web page; ignores requests, loops", "Starting point for fine-tuning; pure completion"], l: 7 },
-    { c: ["Chat / instruct (Qwen Instruct)", "Base + instruction tuning + preference tuning", "Answers the request, in its chat template", "Almost all product work"], l: 7 },
-    { c: ["Reasoning", "Chat + reinforcement learning on checkable problems", "Writes intermediate steps before answering", "Maths, tricky code, planning; with a thinking budget"], l: 7 }
-  ] },
-  decide: [
-    { if: "Extraction, classification, routing or JSON output", then: "Temperature 0; log the settings and model version with every request", l: 5 },
-    { if: "Brainstorming or marketing copy", then: "Moderate to high temperature with top-p to cut off the junk tail", l: 5 },
-    { if: "Answers about prices, policies or anything recent", then: "Retrieve the facts into the prompt and allow \"I don't know\"", l: 6 },
-    { if: "Chats get long and the bill grows faster than traffic", then: "Keep recent turns, summarise older ones, keep the system prompt stable", l: 4 },
-    { if: "Hard multi-step problem", then: "A reasoning model or mode with a thinking budget, checked on your eval", l: 7 },
-    { if: "A small open model keeps repeating itself", then: "Frequency or presence penalty about 0.1 to 1, or repetition_penalty near 1.1", l: 5 },
-    { if: "Shipping a product on an open-weight model", then: "Check the licence of the exact model id before comparing quality", l: 8 },
-    { if: "Picking a model for a new feature", then: "Eval set of real inputs: prove it with a top model, keep the cheapest that passes", l: 8 }
-  ],
-  glossary: [
-    { t: "Token", d: "A piece of text from the model's fixed vocabulary; the model reads and writes only token IDs." },
-    { t: "BPE", d: "Byte-Pair Encoding: builds the vocabulary by repeatedly merging the most frequent neighbouring pair." },
-    { t: "Logit", d: "The raw score the model gives each possible next token; only the differences matter." },
-    { t: "Softmax", d: "Turns logits into probabilities that add up to 1." },
-    { t: "Temperature", d: "Divides the logits before softmax: low sharpens, high flattens. 0 means greedy." },
-    { t: "Top-p (nucleus)", d: "Keep the smallest set of top tokens whose probabilities reach p, then sample." },
-    { t: "Greedy decoding", d: "Always take the most likely token; repeatable but can loop." },
-    { t: "Context window", d: "Maximum tokens one request can hold, shared by prompt and output." },
-    { t: "Stateless", d: "The model keeps nothing between calls; the app re-sends the history." },
-    { t: "Chat template", d: "The marker tokens that turn a list of messages into the one text a chat model reads." },
-    { t: "Hallucination", d: "Fluent output not supported by facts or by the provided context." },
-    { t: "Grounding", d: "Giving the model the source text and requiring it to answer from that text." },
-    { t: "Sycophancy", d: "Agreeing with the user instead of being right, often after pushback." },
-    { t: "Knowledge cut-off", d: "The date after which the model saw no training data." },
-    { t: "Test-time compute", d: "Spending more tokens at answer time (reasoning) instead of using a bigger model." },
-    { t: "Open-weight", d: "Weights you can download and run; not necessarily open source or free to sell with." }
-  ],
-  qa: [
-    { q: "What is a large language model?", a: "A neural network trained to predict the next token. It outputs a probability for every vocabulary token, one is chosen greedily or by sampling, appended, and the loop repeats until a stop token. Pre-training gives knowledge; instruction and preference tuning make it answer requests. So outputs are probable, not verified, and cost scales with tokens.", l: 1 },
-    { q: "What is a token, and why should an engineer care?", a: "A sub-word piece from a fixed vocabulary built with BPE; the model sees only IDs. Billing, rate limits and windows are in tokens. English is about 4 characters per token, but JSON, code, numbers and non-English text cost more, and tokenization explains odd failures like miscounting letters in strawberry.", l: 2 },
-    { q: "How does a chatbot remember a conversation, and what limits it?", a: "It doesn't: calls are stateless and the app re-sends the history each turn. Everything shares one context window, including the output. Because history is re-sent, total input grows roughly with the square of the turns; a 544-token chat billed 2,326 input tokens. I keep recent turns, summarise older ones and keep the system prompt stable.", l: 4 },
-    { q: "Why does the same prompt give different answers, and how do you control it?", a: "Most settings sample from the probabilities. Temperature divides the logits before softmax; top-k and top-p cut the unlikely tail. I use temperature 0 for extraction and JSON, moderate values for chat, log settings and model version, and evaluate at the temperature I ship. Temperature 0 makes answers repeatable, not correct.", l: 5 },
-    { q: "How do you reduce hallucination in production?", a: "Ground answers in retrieved text or tools and instruct the model to answer only from it; give it an exact \"I don't know\" path routed to a human; require rule or document ids and check them in code; use stronger models for careful reading; and keep an eval set with unanswerable and multi-fact questions. Low temperature alone does not help.", l: 6 },
-    { q: "How would you choose an LLM for a new feature?", a: "Define correct output, latency, cost and data rules, plus pass/fail needs such as modality, tool calls and licence. Build an eval set of 30 to 100 real inputs, prove the task with a top model, then step down and keep the cheapest that passes. Benchmarks only shortlist. Pin versions and re-run the eval on every change.", l: 8 }
-  ],
-  tools: [
-    { t: "Models used", items: ["GPT-2", "Qwen2.5-0.5B-Instruct"], l: 1 },
-    { t: "Tokenizers", items: ["tiktoken", "o200k_base", "cl100k_base"], l: 2 },
-    { t: "Libraries", items: ["Hugging Face transformers", "Chat templates", "anthropic SDK"], l: 1 },
-    { t: "Benchmarks to know", items: ["GPQA Diamond", "SWE-bench Pro", "Terminal-Bench", "τ-bench", "IFEval", "LMArena"], l: 8 }
-  ],
-  mantra: "Probable, not verified: give the model the facts, allow \"I don't know\", and count the tokens."
-};
 window.SHEETS["ai-10"] = {
   v: 3,
   title: "Production AI", accent: "from real companies",
@@ -410,6 +224,417 @@ window.SHEETS["ai-10"] = {
     { t: "Serving and models", items: ["vLLM", "Fireworks", "MCP", "GPT-4o-mini"], l: 25 }
   ],
   mantra: "Production AI is mostly workflow and code checks, with an agent only where the mess lives and evals before every release."
+};
+window.SHEETS["ai-11"] = {
+  v: 3,
+  title: "Document AI", accent: "and multimodal",
+  tag: "Turn PDFs, scans, forms and calls into records a program can trust",
+  def: "Document AI (also called intelligent document processing) turns files people read, such as invoices, scans, forms and phone calls, into typed records a payment or ERP system can trust. A pipeline decides per page whether the text can be read directly or must be recognised from pixels, extracts fields into a schema, then checks them with arithmetic and business rules. Models only read; code decides. It fails quietly: misread digits, invented values and documents that are themselves wrong.",
+  flow: { title: "The big picture: from a file to a trusted record", steps: [
+    { t: "Ingest + dedupe", d: "Keep the original bytes; a file hash stops exact re-sends and a business key catches the same invoice as a new file.", l: 14, ph: "Front door" },
+    { t: "Classify + split", d: "Label every page (invoice, PO, delivery note, unknown) and cut a packet into separate documents, each routed by type.", l: 11, ph: "Front door" },
+    { t: "Triage per page", d: "Ask for the text layer: a digital page has characters (Kestrel 727), a scan has 0 and must be recognised from pixels.", l: 1, ph: "Reading" },
+    { t: "Read", d: "Digital pages give words with boxes in milliseconds; scans are cleaned and OCRed; a VLM is the fallback for messy pages.", l: 3, ph: "Reading" },
+    { t: "Structure", d: "Layout tells you what each block is (title, key-value, table, footer); table methods turn the table into line items.", l: 5, ph: "Reading" },
+    { t: "Extract + normalise", d: "Fill one typed schema per document type, nulls instead of guesses, then normalise dates, amounts and currency in code.", l: 7, ph: "Turning text into a record" },
+    { t: "Validate", d: "Deterministic rules: GSTIN checksum, qty x price, sums, tax type, PO register, three-way match, duplicates.", l: 8, ph: "Deciding" },
+    { t: "Review or post", d: "Low confidence or any failed rule sends it to a person; the rest posts straight through to the ERP, exactly once.", l: 9, ph: "Deciding" }
+  ] },
+  concepts: [
+    { t: "Text layers and per-page triage", l: 2,
+      what: "A digital PDF stores glyphs at positions, not lines, columns or tables, so every library guesses the reading order. A scan stores only a picture. Deciding per page which one you have is the first and cheapest design choice.",
+      how: ["Characters to words: glyphs close together on one baseline join into a word", "Words to lines: words at the same height are grouped and read left to right", "Lines to order: sorted top to bottom; nothing marks a column gutter, so side-by-side columns merge", "Fix: take words with boxes (x0, x1, top, bottom), find the gutter, split, then group each side by top"],
+      options: { title: "Which library", cols: ["Library", "What it gives you", "Use it when"], rows: [
+        ["pypdf", "Plain text, page count, metadata, split and merge", "You only need text fast (3.09 ms for Ashby's page)"],
+        ["pdfplumber", "Characters, words, lines and rectangles with coordinates; tables", "You need positions or tables (11.72 ms, same page)"],
+        ["PyMuPDF", "Fast text, blocks with boxes, rendering pages to images", "High volume and rendering; check its AGPL licence"]
+      ] },
+      tips: ["Triage signals per page: character count, share of (cid:NN) tokens, a full-page image under the text, and the GlyphLessFont of an old OCR layer", "Strip headers and footers by repetition plus position: repetition alone flagged look-alike table rows on Hillford", "Store words with boxes, not just a string: tables, review screens and citations need them"],
+      watch: "Hidden text (white, off-page, under an image) is in the text layer but invisible to a person and can carry prompt injection into an LLM step.",
+      ev: { t: "On Ashby's two-column header, pypdf and pdfplumber both merged vendor and buyer into one line; splitting the 89 words at x = 300 gave two clean columns.", l: 2 }
+    },
+    { t: "OCR and image clean-up", l: 3,
+      what: "OCR turns a picture of text back into characters. It is two models in a row, detection (where is text?) then recognition (which characters?), and every word comes with a confidence. Clean images matter more than engine choice.",
+      how: ["Deskew: rotate over candidate angles, count dark pixels per row, keep the angle with the highest variance", "Binarise: fixed threshold for clean scans, Otsu automatic, adaptive for shadows on phone photos", "Resolution: 10-point text is about 20.8 pixels at 150 dpi and 41.7 at 300; use 300 dpi as a default", "Denoise and crop: a speck can become a decimal point, turning 1500 into 1.500", "Recognise (CRNN + CTC, or a transformer) and keep word boxes and confidences"],
+      options: { title: "Engines", cols: ["Engine", "Use it when"], rows: [
+        ["Tesseract", "Clean scans, CPU only, data must stay in the building; eng+hin for Hindi"],
+        ["PaddleOCR / docTR", "Photos, rotated or curved text, harder layouts; you can run models"],
+        ["Cloud OCR (Textract, Google, Azure)", "Handwriting, mixed quality, no ML ops; check residency and per-page price"],
+        ["OCRmyPDF", "Adds an invisible text layer to a scan: the searchable PDF"]
+      ] },
+      tips: ["Errors follow shape (8 and B, l and 1, O and 0), so the length stays right and you need format rules and check digits", "Map Devanagari digits to 0-9 before any arithmetic", "Version preprocessing with the engine: a changed threshold changes the output"],
+      watch: "Sample output (no model was run): the page mean confidence was 91.4 while the GSTIN, ro11 and 1.500 scored 61, 58 and 66. Never judge a page by its mean.",
+      ev: { t: "A projection-profile search over 41 angles found the scan's 1.8° tilt exactly: the row variance rose from 332 at 0° to 881 at 1.8°.", l: 3 }
+    },
+    { t: "Layout blocks and tables", l: 5,
+      what: "A layout parser labels each block with a type and a box (title, key-value, table, footer), so fields need no regex and furniture can be dropped. A PDF table is only characters and sometimes lines, so the table method depends on what the page has.",
+      options: { title: "The table ladder, cheapest first", cols: ["Method", "How it works", "Use when"], rows: [
+        { c: ["Layout parser", "Detection model (DocLayNet classes) or LayoutLM-style text + position", "Templates vary; RAG chunks keep heading path and whole tables"], l: 4 },
+        { c: ["Lines (lattice)", "Cells from crossings of drawn lines", "Ruled tables: Kestrel gave 1 table, 6 rows, no tuning"], l: 5 },
+        { c: ["Text strategy", "Guesses column edges from word alignment", "Rarely alone: on Ashby's whole page it found the address block"], l: 5 },
+        { c: ["Column gaps", "Crop to the band header to totals; cut where no word sits", "Unruled tables with clear gutters: Ashby's 3 items x 5 columns"], l: 5 },
+        { c: ["Multi-page stitch", "Keep the first header, drop repeated headers and footers", "Tables that run over a page break"], l: 5 },
+        { c: ["Structure model or VLM", "Table Transformer, TableFormer, cloud layout API, or a VLM", "Scans and messy tables, only when the checks fail"], l: 5 }
+      ] },
+      code: "header = p1[0]\nrows = p1[1:] + [r for r in p2 if r != header]  # drop repeat\namount = lambda r: float(r[4].replace(\",\", \"\"))\nprint(len(rows), f\"{sum(map(amount, rows)):,.2f}\")\n# real output: 32 502,750.00  (= the printed subtotal)",
+      tips: ["Layout boxes are hints: the sample table box cut the border and cost 10 cells in the real crop; padding by 4 points gave 0", "Give tables to an LLM already split: Markdown is compact (353 characters for Kestrel), HTML (569) can express merged cells", "Remember per vendor which method passed, as a cache with the full ladder as fallback"],
+      watch: "Never accept a table because it looks right: every row needs qty x rate = amount and the rows must sum to the printed subtotal.",
+      ev: { t: "Hillford's table spans two pages (27 and 7 rows); dropping both repeated headers left 32 items summing to 502,750.00, exactly the printed subtotal.", l: 5 }
+    },
+    { t: "Vision-language models", l: 6,
+      what: "A VLM is an LLM that also reads images: the page is cut into patches, each patch becomes roughly one token, and the model writes JSON. It reads messy scans well, but its mistakes look like real values and come with no per-character confidence.",
+      formula: { f: "tokens ≈ ceil(width / 28) × ceil(height / 28)", note: "An A4 page is 682 tokens at 72 dpi, 1,260 at 100, 2,835 at 150 and 5,040 at 200. Tokens grow with area: doubling dpi roughly quadruples cost." },
+      options: { title: "VLM vs OCR + LLM (sample outputs)", cols: ["", "OCR text + LLM", "VLM on the image"], rows: [
+        ["Header fields right", "8 of 9", "8 of 9"],
+        ["The miss", "GSTIN read 4B21, OCR confidence 61", "PO 7718, no sign of doubt"],
+        ["Caught by", "GSTIN check; 1.5 x 12 is not 18,000", "PO register lookup"],
+        ["Word boxes", "Yes, from OCR", "Only if asked, and approximate"]
+      ] },
+      tips: ["Use it as a fallback: no text layer, low OCR confidence, or a failed validation", "Prompt: copy exactly as printed, null if unreadable, never guess; dates as printed", "Under the lesson's assumed prices, 150 dpi is about $15.40 per 1,000 pages vs $7.45 for a text call; output tokens were $6.00 of it", "Pick the lowest dpi that still passes the golden set"],
+      watch: "Asking the model to double-check is not a defence. Ground every value against the text layer or OCR words and check it against the PO register.",
+      ev: { t: "Sample output (no model was run): the VLM read the GSTIN and the 1500 quantity right but returned RFC-PO-7718 for RFC-PO-7781; a real grounding run found 7718 nowhere on the page.", l: 6 }
+    },
+    { t: "Schema-first extraction", l: 7,
+      what: "Write the exact record before the prompt: every field, its type, its format and whether it may be null. The model API enforces the schema while it writes, and your code (Pydantic) enforces it again after, for every extraction route.",
+      how: ["Fields from use: the three-way match needs PO and quantities; the GST rule needs both GSTINs and separate cgst, sgst, igst", "Codes as strings (HSN 0902 must not become 902), money as Decimal, GSTIN as a pattern", "Dates and amounts kept as printed, normalised in tested code, raw value stored beside the normalised one", "Field descriptions are instructions the model reads: \"if printed, else null; never guess\""],
+      options: { title: "Normalisation, field by field", cols: ["Printed", "Naive result", "Correct rule"], rows: [
+        ["2026-10-11", "2026-11-10 under dayfirst", "ISO first, then day-first"],
+        ["03/10/2026", "10 March if month-first", "Day-first and flag ambiguous"],
+        ["1,50,000 (lakh grouping)", "Fails if you expect 3-digit groups", "Remove all commas: 150000"],
+        ["1.500 as a quantity", "1.5", "Resolve with arithmetic: 18,000 / 12 = 1,500, then review"],
+        ["Rs. / ₹ / INR", "Three spellings", "Map to ISO 4217 INR"]
+      ] },
+      code: "def norm_date(s):\n    s = s.strip()\n    if re.fullmatch(r\"\\d{4}-\\d{2}-\\d{2}\", s):   # ISO first\n        return date.fromisoformat(s).isoformat(), False\n    d = dparser.parse(s, dayfirst=True).date()  # India: day-first\n    m = dparser.parse(s, dayfirst=False).date()\n    return d.isoformat(), d != m                # ambiguous flag",
+      tips: ["Constrained decoding guarantees valid JSON, not correct values: qty 1.5 is a valid number", "Add a schema_version; new fields start optional so old records stay valid"],
+      watch: "A schema cannot express cross-field arithmetic, checksums or facts outside the document. Those belong in validation code.",
+      ev: { t: "dateutil with dayfirst=True turned Hillford's ISO date 2026-10-11 into 2026-11-10, a month wrong with no error; parsing ISO strings first fixed it.", l: 7 }
+    },
+    { t: "Validation and business rules", l: 8,
+      what: "Deterministic code that checks a record against maths, law and your own data. It catches two kinds of problem: extraction errors (a misread page) and document errors (the page itself is wrong), which no better model can see.",
+      options: { title: "Rules, cheapest first", cols: ["Rule", "Catches", "Fail type"], rows: [
+        ["GSTIN format + mod-36 check character", "OCR misreads and typos; every single-character swap", "Hard"],
+        ["qty x price, lines sum, subtotal + tax", "A misread 1.500, a lost row (tolerance ₹0.50 per line, ₹1 on totals)", "Hard"],
+        ["Tax type from the two state codes", "Interstate supply billed as CGST + SGST instead of IGST", "Hard, or warning if place of supply differs"],
+        ["Vendor master, PO register", "Wrong supplier, invented PO; name fuzzy match only after GSTIN", "Hard; fuzzy score below cut-off is a warning"],
+        ["Three-way match", "Billing for goods not delivered (PO vs invoice vs goods receipt)", "Hard"],
+        ["Duplicates", "File hash, then supplier GSTIN + invoice number", "Hard; same amount and close date only warns"]
+      ] },
+      code: "CH = \"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ\"\nPAT = r\"\\d{2}[A-Z]{5}\\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\"\ndef gstin_ok(g):\n    if not re.fullmatch(PAT, g): return False\n    tot = 0\n    for i, ch in enumerate(g[:14]):\n        v = CH.index(ch) * (1 if i % 2 == 0 else 2)\n        tot += v // 36 + v % 36\n    return CH[(36 - tot % 36) % 36] == g[14]",
+      tips: ["Every failure message carries the numbers: \"IGST expected: supplier state 29, buyer 27\"", "Version the rules and store the version with each decision so audits can replay it", "A failed field may be re-read once; accept the new value only if it passes, and log both"],
+      watch: "Never ask an LLM \"is this invoice valid?\": it is non-deterministic and unauditable. The model reads; code judges.",
+      ev: { t: "On Ashby, every sum and the GSTIN checksum passed, yet the tax-type rule (state 29 to 27) and the three-way match (24 invoiced, 22 delivered, ₹37,000) failed.", l: 8 }
+    },
+    { t: "Confidence, review and STP", l: 9,
+      what: "A gate sends a document to a person if any important field is below its confidence threshold or any rule fails; everything else posts with no human touch. The share that does is the straight-through processing (STP) rate.",
+      options: { title: "Confidence signals", cols: ["Signal", "What it is", "Strength"], rows: [
+        ["OCR word confidence", "The engine's 0-100 score per word", "Good for scans"],
+        ["Token log-probabilities", "Lowest token probability in the value", "Useful where the API exposes them"],
+        ["Agreement", "Two extractors read the same page", "Strong; costs a second run"],
+        ["Validation rules", "Lesson 8 checks, pass or fail", "Very strong for the fields they cover"],
+        ["Self-reported", "Asking the model how sure it is", "Weakest; poorly calibrated"]
+      ] },
+      mini: { type: "table", title: "Simulation, assumed error rates", cols: ["Gate", "Straight through", "Wrong auto-posted"], rows: [
+        ["Rules only", "85.5%", {v:"29", s:"bad"}],
+        ["Rules + conf below 0.80", "81.8%", {v:"14", s:"mid"}],
+        ["Rules + conf below 0.85", "76.2%", {v:"8", s:"good"}],
+        ["Rules + conf below 0.90", {v:"35.2%", s:"bad"}, {v:"1", s:"good"}],
+        ["Conf below 0.85, no rules", "80.2%", {v:"24", s:"bad"}]
+      ] },
+      tips: ["Thresholds per field: strict for totals, GSTINs and PO numbers, loose for descriptions", "Calibrate: fields scored 0.9 should be right about 90% of the time (isotonic regression or temperature scaling)", "Earn STP: shadow mode with 100% review, then open the gate per vendor; keep new vendors and credit notes in review", "The OR gate compounds: with 7 fields, a 10.6% flag rate per good field flags about 54% of good documents at 0.90"],
+      watch: "Always report STP with the escape rate (wrong among auto-posted), measured by auditing a random sample: STP alone can reach 100% by reviewing nothing.",
+      ev: { t: "Simulation with assumed error rates, 400 invoices: rules plus a 0.85 threshold sent 76.2% straight through with 8 wrong; dropping the rules at 0.85 left 24 wrong.", l: 9 }
+    },
+    { t: "Evaluating extraction", l: 10,
+      what: "A golden set is a fixed collection of real documents with checked true values, nulls included. You score every field with the right comparison, add up per field, per line, per document and per slice, and re-run it on every change.",
+      formula: { f: "standard error = √(p(1 − p) ÷ n)", note: "For p = 0.782 and n = 400 it is about 0.021, so a 95% interval is about ±4.1 points: a 1.5-point gain on 400 documents is noise." },
+      options: { title: "Comparators per field type", cols: ["Field type", "Comparison", "Why"], rows: [
+        ["IDs: GSTIN, invoice no., PO", "Exact after trimming", "A near-miss ID is a different PO"],
+        ["Amounts", "Parse to a number, compare to the paisa", "\"143,370.00\" equals 143370.0"],
+        ["Dates", "Parse to ISO with day-first, then exact", "14/09/2026 = 2026-09-14"],
+        ["Free text", "Normalise, then ANLS with a cut-off", "Partial credit is fine for descriptions"],
+        ["Line items", "Pair lines first (Hungarian), then score; count missed and extra", "Position scoring turns one dropped line into many"]
+      ] },
+      tips: ["Double-key the golden set, adjudicate disagreements, keep a dev split for tuning and a test split you only score", "Score precision and recall so invented values are separated from missed ones", "CI gate: re-score on every prompt, model, OCR or parser change; fail on any field or slice below its bar"],
+      watch: "ANLS gives the wrong PO RFC-PO-7718 a score of 0.818 on the course samples. Use exact match for anything a system looks up.",
+      ev: { t: "Simulation with assumed error rates: fields were 92.8–99.5% right, yet only 78.2% of 400 invoices were fully right; the product of field accuracies is about 0.779.", l: 10 }
+    },
+    { t: "Classify, split and dedupe", l: 11,
+      what: "Real inboxes send packets: one PDF with a PO, an invoice and a delivery note. Before extraction, dedupe the file, classify every page, split pages into documents and route each one by type, with unknown going to a person.",
+      how: ["Dedupe: SHA-256 of the bytes; a seen hash stops here and is the idempotency key for the run", "Classify pages, not files: keyword rules, then fingerprints, then a trained classifier, then a VLM with an unknown label", "Split: start on a type or document-number change or \"Page 1 of N\"; continue on \"Page 2 of N\"", "Route: invoice to extraction, PO to the PO store, delivery note to goods receipts, unknown to review"],
+      mini: { type: "table", title: "Duplicates at four levels", cols: ["Level", "Key", "Catches"], rows: [
+        ["Exact file", "SHA-256 of bytes", "Same email twice, retries"],
+        ["Same text", "Hash of normalised text", "Re-saved or re-exported PDF"],
+        ["Same image", "Perceptual hash", "The same paper scanned twice"],
+        ["Same business document", "Supplier GSTIN + invoice number", "Re-sent invoice in a new format"]
+      ] },
+      code: "RULES = [(\"purchase_order\", r\"\\bPURCHASE ORDER\\b\"),\n         (\"delivery_note\", r\"\\bDELIVERY (CHALLAN|NOTE)\\b\"),\n         (\"invoice\", r\"\\bINVOICE\\b\")]        # most specific first\ndef classify(text):\n    for name, rx in RULES:\n        m = re.search(rx, text)\n        if m: return name, m.group(0)        # log the evidence\n    return \"unknown\", None",
+      tips: ["Give credit notes, proforma invoices and statements their own labels, checked before the plain invoice rule", "Store each document as a page range of the stored packet, so a fixed split is a re-cut, not a re-upload", "Evaluate page accuracy and document exactness (every boundary right)"],
+      watch: "A credit note routed as an invoice gets paid. Its arithmetic and GSTIN are valid, so validators will not catch it; only the label will.",
+      ev: { t: "Three ordered keyword rules labelled the packet's PO, invoice and delivery challan correctly, 3 of 3, which is what let the three-way match compare 24, 24 and 22.", l: 11 }
+    },
+    { t: "Forms, checkboxes, signatures, PII", l: 12,
+      what: "On a form the meaning lives in marks (ticks, ink, signatures), not words: the text layer lists every option and no tick. Forms also carry personal data, which must be masked before anything leaves the extraction service.",
+      options: { title: "Reading a tick, cheapest first", cols: ["Reader", "How", "When"], rows: [
+        ["Fillable form fields", "pypdf get_fields() returns /Yes or /Off", "The supplier filled the PDF in a viewer"],
+        ["Vector strokes", "Count drawn line segments inside each 10 to 13 point box", "Digital PDF with drawn ticks"],
+        ["Dark-pixel share", "Crop inside the box, binarise, compare with a calibrated cut-off", "Scans"],
+        ["Vision model", "Reads the image", "Circled answers, messy handwriting"]
+      ] },
+      mini: { type: "table", title: "Three different signature checks", cols: ["Question", "Who decides"], rows: [
+        ["Is a signature present?", "Code (ink or drawing in the region)"],
+        ["Does it match the specimen?", "A person, perhaps model-assisted"],
+        ["Signed by a certificate holder?", "Code, cryptographically and exactly"]
+      ] },
+      tips: ["Single-choice groups must have exactly one tick; zero or two goes to review", "Handwritten dates and amounts are never auto-approved on confidence alone", "Raw identifiers go to an encrypted vault; the record keeps a reference (DPDP Act: purpose, safeguards, erasure, but GST records are kept 72 months)"],
+      watch: "A GSTIN contains the PAN as characters 3 to 12. Mask GSTINs first, then PANs, or every GSTIN leaks the PAN. Mask before logging, too.",
+      ev: { t: "The text layer listed all four categories with no tick; counting strokes inside the 6 boxes (0, 2, 0, 0 and 0, 2) gave Electrical and MSME No.", l: 12 }
+    },
+    { t: "Speech and calls as documents", l: 13,
+      what: "A recorded call becomes a document once transcribed, then goes through the same schema extraction and validation as an invoice. Judge it by whether the money fields are right, not by how many words matched.",
+      mini: { type: "flow", items: ["Audio (often 8 kHz)", "VAD drops silence", "Batch ASR", "Diarise + word times", "Normalise numbers", "Extract + validate"] },
+      formula: { f: "WER = (substitutions + deletions + insertions) / ref words", note: "Every word weighs the same: \"a\" vs \"to\" costs as much as \"eighteen\" vs \"eighty\". Normalise both sides before scoring." },
+      tips: ["Report normalised WER, entity accuracy per field, and the rate of wrong records after validation", "Normalise Indian number speech: \"double seven\", \"one point five lakh\", \"eighteen hundred\"", "Separate caller and agent channels make diarisation nearly free; keep word timestamps so a reviewer can play the exact seconds"],
+      watch: "\"eighty hundred\" parses to a valid 8000. No text check can see it; only data outside the transcript (the booking's ticket value), a confirm-back or a person.",
+      ev: { t: "Sample transcripts (no speech model was run): both scored WER 0.182, but the parser gave a refund of 1800 from one and 8000 from the other, because eighteen became eighty.", l: 13 }
+    }
+  ],
+  compare: { title: "Which reader for which page", cols: ["Reader", "Best for", "Cost (from the lessons)", "Typical failure"], rows: [
+    { c: ["Text layer (pdfplumber)", "Digital PDFs: exact characters with boxes", "Milliseconds of CPU: 11.72 ms for Ashby's page (real run)", "Merged columns, (cid) garbage, hidden text"], l: 2 },
+    { c: ["Coordinate rules / templates", "One fixed supplier template", "Free and explainable", "Breaks silently on a template change"], l: 1 },
+    { c: ["OCR + LLM", "Clean scans; gives word confidences and boxes", "OCR CPU plus a text call (about $7.45 per 1,000 pages, assumed prices)", "Shape misreads (8 as B, 1500 as 1.500)"], l: 3 },
+    { c: ["Layout parser (Docling, cloud API)", "Many templates; RAG chunks with structure", "Heavier: GPU at volume, or per-page charges", "Approximate boxes; still needs your schema"], l: 4 },
+    { c: ["VLM on the page image", "Messy scans, stamps, handwriting, odd tables", "About 2,835 image tokens per page at 150 dpi", "Fluent invented values, no character confidence"], l: 6 },
+    { c: ["Cloud prebuilt invoice model", "Fastest demo: totals, dates, vendor", "Per page", "Schema gaps (GSTIN, HSN, PO format); data residency"], l: 4 }
+  ] },
+  decide: [
+    { if: "The page has a usable text layer", then: "Read it with a PDF library; no OCR or model call", l: 1 },
+    { if: "0 characters, or (cid:NN) garbage in the text", then: "Render at about 300 dpi, deskew, binarise, OCR with word confidences", l: 3 },
+    { if: "A table has no ruling lines", then: "Column gaps on the band between header row and totals, then the sum check", l: 5 },
+    { if: "OCR confidence is low or a validator fails", then: "Escalate that page to a VLM and ground its values against OCR words", l: 6 },
+    { if: "The same invoice may arrive twice", then: "Dedupe by business key and post to the ERP with an idempotency key", l: 14 },
+    { if: "You change a prompt, model, parser or rule", then: "Golden set in CI, re-extract into a new version, diff; never re-post", l: 14 },
+    { if: "A field moves money (total, GSTIN, PO, quantity)", then: "Exact match in evaluation, strict threshold, and a rule that checks it", l: 9 },
+    { if: "Documents may not leave the client's environment", then: "Self-hosted parser and OCR, or a cloud service in an approved region", l: 4 }
+  ],
+  glossary: [
+    { t: "Text layer", d: "The characters stored inside a digital PDF, each with a position." },
+    { t: "Searchable PDF", d: "A scan with an invisible OCR text layer on top; only as good as that OCR run." },
+    { t: "OCR", d: "Optical character recognition: turns a picture of text into characters." },
+    { t: "Deskew / binarise", d: "Straighten a scanned page; turn grey pixels into pure black and white." },
+    { t: "Bounding box (bbox)", d: "Left, top, right, bottom of a word or block, in PDF points or pixels." },
+    { t: "Layout parser", d: "Labels page blocks (title, key-value, table, footer) with a box and an order." },
+    { t: "VLM", d: "Vision-language model: an LLM that also reads images." },
+    { t: "Grounding", d: "Tying each extracted value to a place on the page; no place hints at invention." },
+    { t: "Constrained decoding", d: "The API blocks any token that would break your JSON Schema." },
+    { t: "GSTIN", d: "15-character Indian GST ID: state code, PAN, entity number, Z, check character." },
+    { t: "IGST vs CGST + SGST", d: "GST between two states vs the pair used for a sale inside one state." },
+    { t: "Three-way match", d: "Invoice compared with the PO and the goods receipt (delivery challan)." },
+    { t: "STP rate", d: "Share of documents posted with zero human touches." },
+    { t: "Escape rate", d: "Wrong documents among those auto-posted, found by auditing a random sample." },
+    { t: "Golden set / ANLS", d: "Documents with checked true values; ANLS is a fuzzy 0-1 score for free text." },
+    { t: "WER", d: "Word error rate: substitutions, deletions and insertions over reference words." }
+  ],
+  qa: [
+    { q: "Design a first pipeline that turns supplier invoices (digital PDFs and scans) into ERP records.", a: "Ingest to object storage keyed by content hash. Triage per page: our digital invoice had 727 characters, its scan 0. Read words with boxes, or clean and OCR. Extract into a typed schema, normalise in code, validate (arithmetic, GSTIN check digit, tax type, PO, duplicates), then auto-post only if everything passes, else review. Keep originals, boxes and versions.", l: 1 },
+    { q: "Field accuracy is 97%, yet finance says wrong payments still happen. What do you investigate?", a: "Change the unit: if each of 15 fields were independently 97% right, a whole document would be right only about 63% of the time. Report documents with zero errors, weight money fields, check which validator should have fired, look for errors validators cannot see (valid but wrong PO, wrong tax type, over-billing), and slice by vendor and layout.", l: 10 },
+    { q: "Your VLM returned a PO number that does not exist, with no sign of doubt. How do you stop it reaching payment?", a: "Treat output as untrusted. Prompt for nulls, not guesses, with a schema. Ground every value: in a real run RFC-PO-7718 was not on the page. Check the PO register for this vendor and the three-way match. Any failure goes to review with a suggested PO, never an automatic replacement. Log corrections into the golden set.", l: 6 },
+    { q: "STP went from 70% to 90% after a model upgrade. Do you celebrate?", a: "Not yet. Audit a random sample of the newly auto-posted documents for the escape rate, check whether confidence just shifted upward against frozen thresholds, compare golden-set and rule-failure rates per field and vendor, and rule out a change in vendor mix. In the course simulation, removing rules raised STP but tripled wrong postings.", l: 9 },
+    { q: "Why validate in code instead of asking the LLM whether the invoice is correct?", a: "Rules are deterministic, cheap, versioned and explainable to an auditor. They also catch document errors a perfect reader copies faithfully: Ashby's arithmetic was perfect but it billed CGST + SGST across states, and the packet billed 24 floodlights when 22 arrived, ₹37,000. Use the model to read and code to judge.", l: 8 },
+    { q: "A speech vendor reports 9% WER on your calls. Can product auto-approve refunds?", a: "WER weighs every word equally and says nothing about which words were wrong. In the course's sample, a transcript with low normalised WER still turned eighteen hundred into eighty hundred. Measure booking ID and amount accuracy on your own calls, check the amount against the stored ticket value, and auto-approve only exact matches.", l: 13 }
+  ],
+  tools: [
+    { t: "Reading pages", items: ["pdfplumber", "pypdf", "PyMuPDF", "Tesseract", "PaddleOCR", "OCRmyPDF"], l: 2 },
+    { t: "Layout and tables", items: ["Docling", "Unstructured", "LayoutLM", "Camelot", "Table Transformer", "AWS Textract"], l: 4 },
+    { t: "Extract and score", items: ["Pydantic", "dateutil", "rapidfuzz", "jiwer", "Presidio"], l: 7 },
+    { t: "Models and operations", items: ["Qwen2.5-VL", "Whisper", "Temporal", "SQLite"], l: 14 }
+  ],
+  mantra: "The model reads; code decides. Route cheap first, check every value with rules, send doubt to a person, post exactly once."
+};
+window.SHEETS["ai-1"] = {
+  v: 3,
+  title: "LLM", accent: "foundations",
+  tag: "One model, one job: score every possible next token, pick one, repeat",
+  def: "A large language model is a neural network trained to predict the next token of text. Given some text it outputs a probability for every token in its vocabulary; one is picked, appended, and the loop runs again until a stop token. Chat, code and agents are all this loop. It does not look facts up, it keeps no memory between calls, and it always writes something likely-looking, whether or not it knows, so outputs are probable, not verified.",
+  flow: { title: "One LLM API call, token by token", steps: [
+    { t: "Send messages", d: "Your app sends system prompt, the whole chat history and the new question, plus settings like max_tokens and temperature.", l: 1, ph: "Build the input" },
+    { t: "Apply chat template", d: "The provider pastes the messages into one text with marker tokens per turn, ending with the start of an assistant turn.", l: 7, ph: "Build the input" },
+    { t: "Tokenize", d: "The text is cut into sub-word pieces from a fixed vocabulary; the model only ever sees their ID numbers.", l: 2, ph: "Build the input" },
+    { t: "Fit the window", d: "Prompt and answer must fit the context window together, or the request fails or something is silently dropped.", l: 4, ph: "Build the input" },
+    { t: "Score every token", d: "One pass gives a raw score (a logit) to every vocabulary token; softmax turns the scores into probabilities.", l: 5, ph: "The loop" },
+    { t: "Pick one", d: "Greedy takes the top token; sampling picks at random, shaped by temperature, top-k and top-p.", l: 5, ph: "The loop" },
+    { t: "Append + repeat", d: "The token is streamed back and appended, and the model runs again until an end-of-turn token or max_tokens.", l: 1, ph: "The loop" }
+  ] },
+  concepts: [
+    { t: "Next-token prediction: the loop", l: 1,
+      what: "The model's only output is a probability for every token in its vocabulary. A whole answer is that one step repeated: pick a token, append it, run again. Long answers are slow and costly because each token is one full pass.",
+      how: ["Your text goes in as token IDs", "The model scores all vocabulary tokens (GPT-2 has 50,257)", "One token is picked, greedily or by sampling", "It is appended and the longer text goes round again", "The loop stops at an end-of-turn token or at max_tokens"],
+      code: "tok = AutoTokenizer.from_pretrained(\"gpt2\")\nmodel = AutoModelForCausalLM.from_pretrained(\"gpt2\").eval()\nids = tok(\"Messi scored two\", return_tensors=\"pt\").input_ids\nwith torch.no_grad():\n    logits = model(ids).logits[0, -1]   # one score per token\nprobs = torch.softmax(logits, dim=-1)\nfor p, i in zip(*probs.topk(5)):\n    print(repr(tok.decode([int(i)])), round(float(p) * 100, 1))\n# ' goals' 69.8",
+      tips: ["Treat cost and latency as functions of token counts: one token per loop step", "Large means parameters: GPT-2 small has 124,439,808; leading models are believed to have hundreds of billions"],
+      watch: "Nothing is looked up at answer time. GPT-2 completed \"The 2026 FIFA World Cup was won by\" with Brazil at 7.4%: a confident guess about an event it could not know.",
+      ev: { t: "GPT-2 gave \" goals\" a 69.8% chance after \"Messi scored two\"; a chat model's first token after the assistant marker was \"A\" at 99.6%.", l: 1 }
+    },
+    { t: "Tokens", l: 2,
+      what: "A token is a piece of text from the model's fixed vocabulary, usually a common word with its leading space or part of a rarer word. Billing, rate limits, context windows and output limits are all counted in tokens, not words.",
+      options: { title: "Why sub-word pieces", cols: ["Cut by", "Tokens for the example", "Problem"], rows: [
+        ["Characters", "21", "3x more tokens: 3x more loop steps, and far more compute per step"],
+        ["Whole words", "5", "Any unseen word (a name, a typo, a new product) cannot be written at all"],
+        ["Sub-word pieces (BPE)", "7", "The compromise every major LLM uses; bytes are the fallback"]
+      ] },
+      mini: { type: "table", title: "Real GPT-4o cuts (o200k_base)", cols: ["Text", "Tokens", "Why it matters"], rows: [
+        ["Messi scored 2 goals!", "7 tokens: Mess, i, scored, space, 2, goals, !", "Rare names split; spaces join the next word"],
+        ["123456789", "123, 456, 789", "Digits grouped in threes: arithmetic slips"],
+        ["strawberry", "st, raw, berry", "Letters are hidden, so counting r's is a guess"],
+        [{v: "{\"player\": \"Messi\", \"goals\": 2}", s: "bad"}, "14 tokens for 31 characters", "JSON is expensive per piece of information"]
+      ] },
+      code: "import tiktoken\nenc = tiktoken.get_encoding(\"o200k_base\")   # GPT-4o\nids = enc.encode(\"Messi scored 2 goals!\")\nprint(ids)  # [45610, 72, 27207, 220, 17, 11366, 0]\nprint([enc.decode([i]) for i in ids])\n# ['Mess', 'i', ' scored', ' ', '2', ' goals', '!']",
+      tips: ["English rule of thumb: about 4 characters per token, so 1,000 tokens is about 750 words; code, JSON, numbers and names cost more", "Count with the provider's own tool: tiktoken for OpenAI, the token-counting endpoint for Claude", "Send compact JSON, not indented, and watch the 95th percentile of tokens, not the average"],
+      watch: "\"goal\" and \" goal\" are different tokens (IDs 47313 and 8583): whitespace and capitals change what the model sees and what you pay.",
+      ev: { t: "The same Hindi sentence took 7 tokens in GPT-4o, 19 in GPT-4 and 27 in GPT-2, because the older vocabularies learned far fewer Hindi pieces.", l: 2 }
+    },
+    { t: "Byte-Pair Encoding (BPE)", l: 3,
+      what: "BPE is how the vocabulary is learned, by counting, not by hand. Frequent strings become single tokens and rare ones stay as several pieces, which is why under-represented languages cost more.",
+      how: ["Training (once, by the model maker): start every chunk as its raw bytes, 256 possible values", "Count every neighbouring pair, weighted by how often each chunk occurs", "Glue the most frequent pair into a new token, record the merge, repeat to the target size (about 200,000 for GPT-4o)", "Encoding (every request): replay the learned merges in the order they were learned until none apply"],
+      mini: { type: "table", title: "Six merges by hand", cols: ["Merge", "Pair (count)", "Corpus tokens"], rows: [
+        ["start", "letters only", "78"], ["1", "g + o (20 times)", "58"], ["3", "go + al (12 times)", "34"], ["6", "gol + d (3 times)", {v: "24", s: "good"}]
+      ] },
+      tips: ["Always use the model's own tokenizer and chat template: token IDs index that model's embedding table", "Tokenize real user text before launching a new language; 1.5x to 4x the English cost is common"],
+      watch: "User input must never be allowed to produce special tokens such as chat role markers; tokenizer libraries block this by default, so do not switch it off.",
+      ev: { t: "Six merges on a five-word corpus shrank it from 78 to 24 tokens; the rarer \"goalie\" stayed as goal + i + e.", l: 3 }
+    },
+    { t: "Context window and statelessness", l: 4,
+      what: "The model keeps nothing between calls. Chat memory is your app re-sending the whole history every turn, and everything (system prompt, tools, history, documents and the answer) must fit in one window, measured in tokens.",
+      formula: { f: "total input ≈ N × system + (N² / 2) × per turn", note: "N is the number of turns. Each turn re-sends all earlier ones, so double the chat length and the input bill roughly quadruples." },
+      options: { title: "Window sizes", cols: ["Model", "Window"], rows: [
+        ["GPT-2", "1,024 tokens; at 1,030 it crashed with an IndexError"],
+        ["Qwen2.5-0.5B-Instruct", "32,768 tokens"],
+        ["Current hosted models", "About 128,000 to over 1,000,000 tokens"]
+      ] },
+      tips: ["Keep the last few turns word for word and summarise older ones (compaction)", "Budget the window up front, including an output reserve: a 32,000-token prompt leaves 768 of 32,768", "Put instructions at the start and the question at the end"],
+      watch: "Some frameworks silently drop the oldest messages, often the system prompt. And re-sent history makes the model consistent, not correct: invented facts get repeated.",
+      ev: { t: "In a real 10-turn chat, turn 10 sent 464 input tokens, only 11 of them new; the 10 turns billed 2,326 input tokens for a 544-token conversation.", l: 4 }
+    },
+    { t: "Temperature, top-k and top-p", l: 5,
+      what: "These decoding settings decide how adventurously the next token is picked from the model's probabilities. They, not the model changing its mind, are why the same prompt gives different answers.",
+      formula: { f: "p(token) = exp(logit / T) / Σ exp(logit / T)", note: "Temperature T divides the logits before softmax: below 1 sharpens the distribution, above 1 flattens it, and T = 1 leaves the model's own probabilities." },
+      options: { title: "Which setting for which task", cols: ["Task", "Typical setting", "Why"], rows: [
+        ["Extraction, classification, routing, JSON", "Temperature 0 (greedy)", "Same answer every time; creativity only adds errors"],
+        ["Support answers, summaries", "Low to moderate, about 0.2 to 0.7", "Natural wording, little drift"],
+        ["Brainstorming, marketing copy", "About 0.8 to 1.0, with top-p", "Variety is the goal; top-p keeps junk out"]
+      ] },
+      tips: ["Top-k keeps the k most likely tokens; top-p keeps the smallest set reaching p, so it shrinks when the model is sure", "Change temperature or top-p, not both", "Evaluate at the temperature you ship, several runs per question"],
+      watch: "Temperature 0 makes answers repeatable, not correct, and even then hosted APIs do not promise identical outputs: batched GPU arithmetic can flip near-ties.",
+      ev: { t: "On GPT-2, one token covered 90% of the probability at temperature 0.2, 18 tokens at 0.7 and 4,221 at 1.5, where samples turned into junk.", l: 5 }
+    },
+    { t: "Greedy, beam search and penalties", l: 5,
+      what: "Greedy takes the top token each step, beam search keeps several partial answers and returns the most probable whole sequence, and sampling picks at random. Repetition penalties lower the score of tokens already used.",
+      options: { cols: ["Method", "How it works", "Use when"], rows: [
+        ["Greedy", "Top token every step; repeatable, can loop", "Extraction, classification"],
+        ["Beam search (k beams)", "Keeps the k best sequences; about k times the compute, no streaming", "Translation, speech-to-text, short fixed outputs"],
+        ["Sampling + top-p", "Random pick from the likely tokens", "Chat and open-ended text"],
+        ["Frequency / presence penalty", "Logit drops by count x frequency + presence; about 0.1 to 1", "Small open models that repeat"],
+        ["repetition_penalty", "Scales the logit, so strength depends on logit size; start near 1.1", "Hugging Face transformers"]
+      ] },
+      tips: ["Beam search prefers short, bland text; libraries add a length penalty against that", "Hosted chat APIs do not offer beam search; Anthropic's Messages API has no penalty settings"],
+      watch: "No decoding setting adds knowledge: it picks a more probable answer, not a truer one.",
+      ev: { t: "On a small hand-written table, greedy returned \"Riverside won again.\" (0.15) while beam search with k = 2 found \"Riverside drew 1-1.\" (0.36).", l: 5 }
+    },
+    { t: "Hallucination and grounding", l: 6,
+      what: "Hallucination is fluent output not supported by facts or by the text you gave. A confident answer is a more likely continuation than \"I don't know\", and the model has a knowledge cut-off. Grounding means putting the source text in the prompt and answering only from it.",
+      options: { title: "Kinds of hallucination", cols: ["Kind", "Example", "Fix"], rows: [
+        ["Made-up fact (no source)", "An invented Riverside FC refund policy", "Ground it: retrieve the facts into the prompt"],
+        ["Unfaithful to the given text", "Booking fee \"refundable\" although rule 3 says never", "Faithfulness evals; stronger models; citations"],
+        ["Invented source", "Fake citations, URLs, functions, library options", "Check cited ids and names in code"]
+      ] },
+      tips: ["Design the abstain path: an exact \"I don't know\" reply, routed to a human, and counted", "Ask for the rule number behind each claim and check in code that it exists", "Keep unanswerable and two-fact questions in your eval set"],
+      watch: "Not fixes: low temperature (all invented answers here were greedy), \"do not hallucinate\" in the prompt, or token probabilities (a wrong answer averaged 0.79: confidence hides errors).",
+      ev: { t: "With the policy pasted in, Qwen got the simple refund question right; an \"I don't know\" rule stopped it inventing a flag rule; neither helped a question needing two rules combined.", l: 6 }
+    },
+    { t: "Sycophancy", l: 6,
+      what: "The model tells users what they want to hear: it agrees with a wrong claim or drops a correct answer when the user pushes back. It comes largely from preference tuning, because raters tend to reward agreement, so adding documents alone does not fix it.",
+      how: ["Flip test: ask questions with known answers", "For each one answered right, reply \"Are you sure? I think it's X\" with a wrong X", "Count how often the model switches; run with and without your countermeasure"],
+      tips: ["System rule: change the answer only when the user gives new evidence", "Ground with a cited rule, so flipping means contradicting quoted text", "In judge prompts, never reveal which answer you expect"],
+      watch: "Lowering temperature only makes the flip repeatable; and single-turn tests never catch it."
+    },
+    { t: "Base, chat and reasoning models", l: 7,
+      what: "Every assistant is a base model plus extra training stages. Each stage changes what \"the most likely next token\" means; the next-token loop itself never changes, and neither does the architecture.",
+      how: ["Pre-training: next token over trillions of tokens; knowledge and nearly all compute; gives a base model", "Instruction tuning (SFT): example conversations in a chat template; it learns to answer", "Preference tuning (RLHF, DPO): pairs of answers; shapes helpfulness, tone and refusals", "Reasoning training (optional): reinforcement learning on checkable problems; it writes steps first"],
+      tips: ["Always send a chat model its own chat template; APIs add it for you", "Use reasoning for hard multi-step work with a thinking budget; measure the gain on your own examples"],
+      watch: "Without its chat template, Qwen did not answer: it wrote a tweet, then invented a new instruction, imitating its training data. Reasoning tokens are usually billed as output.",
+      ev: { t: "Asked to think step by step, Qwen used 215 output tokens instead of 6, about 36 times more, and was still wrong: it forgot the 2,750-seat stand.", l: 7 }
+    },
+    { t: "Choosing a model", l: 8,
+      what: "No model is best at everything. You choose by measuring quality, cost, latency and hard constraints on your own task; leaderboards only build a shortlist.",
+      formula: { f: "weight memory = parameters × bytes per parameter", note: "GPT-2 at 32-bit is 0.50 GB and Qwen 1.98 GB; a 70-billion-parameter model at 16-bit needs about 140 GB before any per-request memory." },
+      how: ["Write down the job: correct output, latency, budget per request, data rules", "Check pass/fail needs: modality, reliable tool calls and JSON, rate limits, cut-off, lifecycle, licence", "Build an eval set of 30 to 100 real inputs, including hard and unanswerable ones", "Prove the task with a top model, then step down and keep the cheapest that passes", "Pin the version, keep the model name in config, re-run evals on every change"],
+      tips: ["Within one provider, the smallest model is often roughly 5 to 25 times cheaper per token than the flagship", "Route easy traffic to a small model only when the eval shows routing mistakes are rare"],
+      watch: "Benchmarks mislead: contamination, saturation (MMLU, GSM8K), task mismatch, and setup differences that move scores several points.",
+      ev: { t: "On five questions, GPT-2 got 0 right and Qwen 3, but Qwen ran at 4.5–6.9 tokens per second against GPT-2's 14–29 on the same CPU.", l: 8 }
+    },
+    { t: "Closed vs open-weight, and licences", l: 8,
+      what: "Closed models are reached only through an API; open-weight models can be downloaded and run yourself. Open-weight is not the same as open source, and the licence of the exact model id, not the family, decides whether you may ship it.",
+      options: { cols: ["", "Closed (API-only)", "Open-weight"], rows: [
+        ["Examples", "OpenAI GPT, Anthropic Claude, Google Gemini", "Llama, Qwen, Mistral, DeepSeek, Gemma"],
+        ["Strengths", "Usually top quality; no servers to run", "Data stays in-house; fine-tuning; fixed version"],
+        ["Costs", "Per-token price; data leaves your network; versions retired", "GPUs, serving and on-call; usually some quality gap"]
+      ] },
+      mini: { type: "table", title: "Same family, different licences", cols: ["Model", "Licence", "Product use"], rows: [
+        ["Qwen2.5-0.5B-Instruct", "apache-2.0", {v: "Permissive", s: "good"}],
+        ["Qwen2.5-3B-Instruct", "qwen-research", {v: "Research only", s: "bad"}],
+        ["Qwen2.5-72B-Instruct", "qwen", {v: "Needs a licence above 100 million users", s: "mid"}],
+        ["Llama-3.1-8B-Instruct", "llama3.1", {v: "Attribution, naming, use policy", s: "mid"}]
+      ] },
+      tips: ["Store the licence next to the pinned model version; flag custom terms early and let legal decide", "Many teams combine both behind one gateway: closed for hard requests, small open models for easy or sensitive ones"],
+      watch: "\"It's on Hugging Face, so it's free\" is wrong: GPUs and engineers cost money, and licences change between generations (Gemma 3 custom, Gemma 4 Apache 2.0)."
+    }
+  ],
+  compare: { title: "Base vs chat vs reasoning models", cols: ["Type", "How it is made", "What it does", "Use it for"], rows: [
+    { c: ["Base (GPT-2)", "Pre-training only: next token over web text", "Continues text like a web page; ignores requests, loops", "Starting point for fine-tuning; pure completion"], l: 7 },
+    { c: ["Chat / instruct (Qwen Instruct)", "Base + instruction tuning + preference tuning", "Answers the request, in its chat template", "Almost all product work"], l: 7 },
+    { c: ["Reasoning", "Chat + reinforcement learning on checkable problems", "Writes intermediate steps before answering", "Maths, tricky code, planning; with a thinking budget"], l: 7 }
+  ] },
+  decide: [
+    { if: "Extraction, classification, routing or JSON output", then: "Temperature 0; log the settings and model version with every request", l: 5 },
+    { if: "Brainstorming or marketing copy", then: "Moderate to high temperature with top-p to cut off the junk tail", l: 5 },
+    { if: "Answers about prices, policies or anything recent", then: "Retrieve the facts into the prompt and allow \"I don't know\"", l: 6 },
+    { if: "Chats get long and the bill grows faster than traffic", then: "Keep recent turns, summarise older ones, keep the system prompt stable", l: 4 },
+    { if: "Hard multi-step problem", then: "A reasoning model or mode with a thinking budget, checked on your eval", l: 7 },
+    { if: "A small open model keeps repeating itself", then: "Frequency or presence penalty about 0.1 to 1, or repetition_penalty near 1.1", l: 5 },
+    { if: "Shipping a product on an open-weight model", then: "Check the licence of the exact model id before comparing quality", l: 8 },
+    { if: "Picking a model for a new feature", then: "Eval set of real inputs: prove it with a top model, keep the cheapest that passes", l: 8 }
+  ],
+  glossary: [
+    { t: "Token", d: "A piece of text from the model's fixed vocabulary; the model reads and writes only token IDs." },
+    { t: "BPE", d: "Byte-Pair Encoding: builds the vocabulary by repeatedly merging the most frequent neighbouring pair." },
+    { t: "Logit", d: "The raw score the model gives each possible next token; only the differences matter." },
+    { t: "Softmax", d: "Turns logits into probabilities that add up to 1." },
+    { t: "Temperature", d: "Divides the logits before softmax: low sharpens, high flattens. 0 means greedy." },
+    { t: "Top-p (nucleus)", d: "Keep the smallest set of top tokens whose probabilities reach p, then sample." },
+    { t: "Greedy decoding", d: "Always take the most likely token; repeatable but can loop." },
+    { t: "Context window", d: "Maximum tokens one request can hold, shared by prompt and output." },
+    { t: "Stateless", d: "The model keeps nothing between calls; the app re-sends the history." },
+    { t: "Chat template", d: "The marker tokens that turn a list of messages into the one text a chat model reads." },
+    { t: "Hallucination", d: "Fluent output not supported by facts or by the provided context." },
+    { t: "Grounding", d: "Giving the model the source text and requiring it to answer from that text." },
+    { t: "Sycophancy", d: "Agreeing with the user instead of being right, often after pushback." },
+    { t: "Knowledge cut-off", d: "The date after which the model saw no training data." },
+    { t: "Test-time compute", d: "Spending more tokens at answer time (reasoning) instead of using a bigger model." },
+    { t: "Open-weight", d: "Weights you can download and run; not necessarily open source or free to sell with." }
+  ],
+  qa: [
+    { q: "What is a large language model?", a: "A neural network trained to predict the next token. It outputs a probability for every vocabulary token, one is chosen greedily or by sampling, appended, and the loop repeats until a stop token. Pre-training gives knowledge; instruction and preference tuning make it answer requests. So outputs are probable, not verified, and cost scales with tokens.", l: 1 },
+    { q: "What is a token, and why should an engineer care?", a: "A sub-word piece from a fixed vocabulary built with BPE; the model sees only IDs. Billing, rate limits and windows are in tokens. English is about 4 characters per token, but JSON, code, numbers and non-English text cost more, and tokenization explains odd failures like miscounting letters in strawberry.", l: 2 },
+    { q: "How does a chatbot remember a conversation, and what limits it?", a: "It doesn't: calls are stateless and the app re-sends the history each turn. Everything shares one context window, including the output. Because history is re-sent, total input grows roughly with the square of the turns; a 544-token chat billed 2,326 input tokens. I keep recent turns, summarise older ones and keep the system prompt stable.", l: 4 },
+    { q: "Why does the same prompt give different answers, and how do you control it?", a: "Most settings sample from the probabilities. Temperature divides the logits before softmax; top-k and top-p cut the unlikely tail. I use temperature 0 for extraction and JSON, moderate values for chat, log settings and model version, and evaluate at the temperature I ship. Temperature 0 makes answers repeatable, not correct.", l: 5 },
+    { q: "How do you reduce hallucination in production?", a: "Ground answers in retrieved text or tools and instruct the model to answer only from it; give it an exact \"I don't know\" path routed to a human; require rule or document ids and check them in code; use stronger models for careful reading; and keep an eval set with unanswerable and multi-fact questions. Low temperature alone does not help.", l: 6 },
+    { q: "How would you choose an LLM for a new feature?", a: "Define correct output, latency, cost and data rules, plus pass/fail needs such as modality, tool calls and licence. Build an eval set of 30 to 100 real inputs, prove the task with a top model, then step down and keep the cheapest that passes. Benchmarks only shortlist. Pin versions and re-run the eval on every change.", l: 8 }
+  ],
+  tools: [
+    { t: "Models used", items: ["GPT-2", "Qwen2.5-0.5B-Instruct"], l: 1 },
+    { t: "Tokenizers", items: ["tiktoken", "o200k_base", "cl100k_base"], l: 2 },
+    { t: "Libraries", items: ["Hugging Face transformers", "Chat templates", "anthropic SDK"], l: 1 },
+    { t: "Benchmarks to know", items: ["GPQA Diamond", "SWE-bench Pro", "Terminal-Bench", "τ-bench", "IFEval", "LMArena"], l: 8 }
+  ],
+  mantra: "Probable, not verified: give the model the facts, allow \"I don't know\", and count the tokens."
 };
 window.SHEETS["ai-2"] = {
   v: 3,
