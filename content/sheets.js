@@ -9,7 +9,7 @@ window.SHEETS["ai-1"] = {
     { t: "Apply chat template", d: "The provider pastes the messages into one text with marker tokens per turn, ending with the start of an assistant turn.", l: 7, ph: "Build the input" },
     { t: "Tokenize", d: "The text is cut into sub-word pieces from a fixed vocabulary; the model only ever sees their ID numbers.", l: 2, ph: "Build the input" },
     { t: "Fit the window", d: "Prompt and answer must fit the context window together, or the request fails or something is silently dropped.", l: 4, ph: "Build the input" },
-    { t: "Score every token", d: "One pass through the model gives a logit for every vocabulary token; softmax turns them into probabilities.", l: 5, ph: "The loop" },
+    { t: "Score every token", d: "One pass gives a raw score (a logit) to every vocabulary token; softmax turns the scores into probabilities.", l: 5, ph: "The loop" },
     { t: "Pick one", d: "Greedy takes the top token; sampling picks at random, shaped by temperature, top-k and top-p.", l: 5, ph: "The loop" },
     { t: "Append + repeat", d: "The token is streamed back and appended, and the model runs again until an end-of-turn token or max_tokens.", l: 1, ph: "The loop" }
   ] },
@@ -25,12 +25,12 @@ window.SHEETS["ai-1"] = {
     { t: "Tokens", l: 2,
       what: "A token is a piece of text from the model's fixed vocabulary, usually a common word with its leading space or part of a rarer word. Billing, rate limits, context windows and output limits are all counted in tokens, not words.",
       options: { title: "Why sub-word pieces", cols: ["Cut by", "Tokens for the example", "Problem"], rows: [
-        ["Characters", "21", "3x more tokens, so about 9x more attention compute and 3x more steps"],
+        ["Characters", "21", "3x more tokens: 3x more loop steps, and far more compute per step"],
         ["Whole words", "5", "Any unseen word (a name, a typo, a new product) cannot be written at all"],
         ["Sub-word pieces (BPE)", "7", "The compromise every major LLM uses; bytes are the fallback"]
       ] },
       mini: { type: "table", title: "Real GPT-4o cuts (o200k_base)", cols: ["Text", "Tokens", "Why it matters"], rows: [
-        ["Messi scored 2 goals!", "7: Mess, i, scored, space, 2, goals, !", "Rare names split; spaces join the next word"],
+        ["Messi scored 2 goals!", "7 tokens: Mess, i, scored, space, 2, goals, !", "Rare names split; spaces join the next word"],
         ["123456789", "123, 456, 789", "Digits grouped in threes: arithmetic slips"],
         ["strawberry", "st, raw, berry", "Letters are hidden, so counting r's is a guess"],
         [{v: "{\"player\": \"Messi\", \"goals\": 2}", s: "bad"}, "14 tokens for 31 characters", "JSON is expensive per piece of information"]
@@ -95,8 +95,8 @@ window.SHEETS["ai-1"] = {
         ["Invented source", "Fake citations, URLs, functions, library options", "Check cited ids and names in code"]
       ] },
       tips: ["Design the abstain path: an exact \"I don't know\" reply, routed to a human, and counted", "Ask for the rule number behind each claim and check in code that it exists", "Keep unanswerable and two-fact questions in your eval set"],
-      watch: "These do not fix it: low temperature (every invented answer here was greedy), \"do not hallucinate\" in the prompt, or trusting token probabilities: a wrong grounded answer averaged 0.79.",
-      ev: { t: "With the policy pasted in, Qwen answered the simple refund question correctly; an \"I don't know\" rule stopped an invented flag rule; neither fixed a two-rule question.", l: 6 }
+      watch: "Not fixes: low temperature (all invented answers here were greedy), \"do not hallucinate\" in the prompt, or token probabilities (a wrong answer averaged 0.79: confidence hides errors).",
+      ev: { t: "With the policy pasted in, Qwen got the simple refund question right; an \"I don't know\" rule stopped it inventing a flag rule; neither helped a question needing two rules combined.", l: 6 }
     },
     { t: "Sycophancy", l: 6,
       what: "The model tells users what they want to hear: it agrees with a wrong claim or drops a correct answer when the user pushes back. It comes largely from preference tuning, because raters tend to reward agreement, so adding documents alone does not fix it.",
@@ -108,7 +108,7 @@ window.SHEETS["ai-1"] = {
       what: "Every assistant is a base model plus extra training stages. Each stage changes what \"the most likely next token\" means; the next-token loop itself never changes, and neither does the architecture.",
       how: ["Pre-training: next token over trillions of tokens; knowledge and nearly all compute; gives a base model", "Instruction tuning (SFT): example conversations in a chat template; it learns to answer", "Preference tuning (RLHF, DPO): pairs of answers; shapes helpfulness, tone and refusals", "Reasoning training (optional): reinforcement learning on checkable problems; it writes steps first"],
       tips: ["Always send a chat model its own chat template; APIs add it for you", "Use reasoning for hard multi-step work with a thinking budget; measure the gain on your own examples"],
-      watch: "Without its template, Qwen wrote a tweet and then a made-up new instruction like its training data. Reasoning tokens are usually billed as output.",
+      watch: "Without its chat template, Qwen did not answer: it wrote a tweet, then invented a new instruction, imitating its training data. Reasoning tokens are usually billed as output.",
       ev: { t: "Asked to think step by step, Qwen used 215 output tokens instead of 6, about 36 times more, and was still wrong: it forgot the 2,750-seat stand.", l: 7 }
     },
     { t: "Choosing a model", l: 8,
@@ -453,8 +453,8 @@ window.SHEETS["ai-2"] = {
       ev: { t: "Vague, clear and few-shot prompts used 85, 122 and 276 input tokens; the examples fixed the format completely, but the model still invented a hat-trick.", l: 2 }
     },
     { t: "Streaming", l: 4,
-      what: "The server sends the answer piece by piece while it is generated, over Server-Sent Events. It does not finish sooner; it shows progress sooner, so the perceived wait becomes the time to first token (queueing plus reading the prompt).",
-      formula: { f: "total ≈ TTFT + (output tokens − 1) / decode rate", note: "Long prompts raise TTFT (more prefill); long answers raise the second term. So \"answer in two sentences\" is also a latency setting." },
+      what: "The server sends the answer piece by piece while it is generated, over Server-Sent Events. It does not finish sooner; it shows progress sooner, so the perceived wait becomes the time to first token, TTFT (queueing plus reading the prompt).",
+      formula: { f: "total ≈ TTFT + (output tokens − 1) / decode rate", note: "Long prompts raise TTFT (more prompt to read first); long answers raise the second term. So \"answer in two sentences\" is also a latency setting." },
       mini: { type: "flow", items: ["message_start (input usage)", "content_block_start", "content_block_delta x many", "content_block_stop", "message_delta (stop, usage)", "message_stop"] },
       tips: ["Save text, stop reason and usage from the final message: deltas do not carry usage", "When the browser disconnects, close the upstream stream, or you keep paying for unread tokens", "Do not stream output that code must validate first, such as JSON for another service"],
       watch: "Buffering proxies turn a stream back into one block; errors can arrive as an event after a 200 OK; and a delta can end mid-word or mid-character.",
@@ -506,7 +506,7 @@ window.SHEETS["ai-2"] = {
       ev: { t: "With full history (267 tokens) Qwen recalled booking RFC-48213; trimmed, summarised and pinned versions (133 to 183 tokens) all failed, though some held the fact.", l: 8 }
     },
     { t: "Cost, prompt caching and batch", l: 9,
-      what: "You pay for every token in and out, and input dominates because context is re-sent each turn. Prompt caching reuses the provider's prefill work (the KV cache) for an identical prompt start; a batch API halves the price for work nobody is waiting for.",
+      what: "You pay for every token in and out, and input dominates because context is re-sent each turn. Prompt caching reuses the work the provider already did reading an identical prompt start; a batch API halves the price for work nobody is waiting for.",
       formula: { f: "cost = in tokens × in price + out tokens × out price", note: "Prices are per million tokens. Output usually costs several times more (5x for the Sonnet 5.5 prices used); cache writes cost 1.25x input, cache reads a small fraction." },
       how: ["Mark the end of the reusable prefix with cache_control", "The first request writes the cache; later ones with the same start read it", "usage shows cache_creation_input_tokens and cache_read_input_tokens; input_tokens is the uncached rest", "Batch: one job of many requests with custom_ids, results within 24 hours at half price, matched by custom_id"],
       tips: ["Smaller model for easy traffic: Haiku 5.5 is listed at 20x less than Sonnet 5.5; check quality on an eval first", "Image input costs about one token per 28x28-pixel patch: resize a 1920x1080 screenshot (about 2,645 tokens) to 640x360 (about 294)", "Count with the provider's own tokenizer or count_tokens; others give only estimates"],
@@ -515,7 +515,7 @@ window.SHEETS["ai-2"] = {
     },
     { t: "Concurrency and rate limits", l: 11,
       what: "Bulk jobs are bounded by rate limits, not CPU. Concurrency keeps several requests in flight; pacing spends the limit evenly instead of in one burst. Providers refill limits continuously like a bucket, so the question is whether there is room right now.",
-      formula: { f: "time ≥ max(requests ÷ RPM, in tokens ÷ ITPM, out ÷ OTPM)", note: "The largest term binds. Requests needed in flight = target rate × time per request (Little's law)." },
+      formula: { f: "time ≥ max(requests ÷ RPM, in tokens ÷ ITPM, out ÷ OTPM)", note: "RPM is requests per minute; ITPM and OTPM are input and output tokens per minute. The largest term binds. Requests in flight = target rate × time per request (Little's law)." },
       mini: { type: "table", title: "100 tickets, limited fake provider", cols: ["How it sent", "Time", "Finished OK"], rows: [
         ["One at a time", "80.0 s", {v: "100", s: "good"}],
         ["All 100 at once", "1.9 s", {v: "21", s: "bad"}],
@@ -534,7 +534,7 @@ window.SHEETS["ai-2"] = {
     },
     { t: "Voice agents", l: 13,
       what: "A voice agent is a text LLM plus listening and speaking stages. It is judged on the gap from the end of the caller's speech to the first audio of the reply; people leave about 208 ms between turns.",
-      how: ["VAD decides the caller stopped (default: 500 ms of silence)", "Speech-to-text streams partial transcripts so the final one is ready at once", "The LLM reply streams; its time to first token is the largest single item", "Text-to-speech starts on the first finished sentence, not the whole reply"],
+      how: ["Voice activity detection (VAD) decides the caller stopped (default: 500 ms of silence)", "Speech-to-text streams partial transcripts so the final one is ready at once", "The LLM reply streams; its time to first token is the largest single item", "Text-to-speech starts on the first finished sentence, not the whole reply"],
       options: { cols: ["", "Cascaded (STT, LLM, TTS)", "Speech-to-speech"], rows: [
         ["Control", "Your own LLM, tools, guardrails; text to log at every step", "One provider's model; text is a side output"],
         ["Latency", "Good only if every stage streams", "Fewer hand-offs; turn detection still applies"],
@@ -604,7 +604,7 @@ window.SHEETS["ai-3"] = {
   tag: "Embeddings, attention, feed-forward, logits, training and the KV cache, measured",
   def: "A decoder-only transformer turns tokens into vectors, passes them through a stack of identical blocks (attention, where tokens exchange information, then a feed-forward layer that processes each token alone) and projects the result onto the vocabulary as logits. Training nudges every weight to make the real next token less surprising; inference runs the model once per new token, reusing cached keys and values. Knowing the parts explains latency, memory, cost, context limits and why embeddings miss exact facts.",
   flow: { title: "One forward pass, then the generation loop", steps: [
-    { t: "Tokenize + embed", d: "Each token ID becomes its row in the embedding table (GPT-2: 768 numbers): the start of the residual stream.", l: 2, ph: "Into the model" },
+    { t: "Tokenize + embed", d: "Each token ID becomes its row in the embedding table (GPT-2: 768 numbers): the running vector every block adds to.", l: 2, ph: "Into the model" },
     { t: "Add position", d: "Attention is order-blind, so position is injected: a learned table in GPT-2, rotations (RoPE) in Qwen.", l: 4, ph: "Into the model" },
     { t: "Attention", d: "Each token mixes in information from earlier tokens, weighted by query-key match; the only cross-token step.", l: 3, ph: "Each block, N times" },
     { t: "Feed-forward", d: "Each token is expanded, passed through a nonlinearity and projected back, then added to the residual stream.", l: 5, ph: "Each block, N times" },
@@ -1311,7 +1311,7 @@ window.SHEETS["ai-6"] = {
         { c: ["Agent Skills", "A folder with SKILL.md and scripts, loaded on demand", "Procedures that only some requests need"], l: 15 }
       ] },
       tips: ["Define hand-off contracts (exactly which fields pass): lost context at hand-offs is the most common multi-agent bug", "Skills use progressive disclosure: name and description always in context, the body when picked, scripts run so only their output costs tokens", "Skills give know-how, MCP gives tools, A2A connects to other organisations' agents"],
-      watch: "Splitting multiplies cost: Anthropic reported about 15x chat tokens for its multi-agent research system, and sub-agents turned 49 calls into 97 in the audit.",
+      watch: "Splitting multiplies cost: Anthropic reported about 15x chat tokens for its multi-agent research system; in the lesson's worked audit example (no model run) sub-agents took 49 calls to 97.",
       ev: { t: "Using one skill put 357 tokens in context (102 listing, 230 body, 25 script output) against 977 for pasting all three skills with their files.", l: 15 }
     },
     { t: "The harness and long runs", l: 13,
@@ -1324,8 +1324,7 @@ window.SHEETS["ai-6"] = {
         { c: ["Checkpoint + resume", "State saved after each completed step", "Nothing, if each step is safe to repeat"], l: 14 }
       ] },
       tips: ["Put hard rules in hooks or policy: in a prompt or CLAUDE.md they are only suggestions", "Know the check order: in Claude Code a matching deny rule wins even if a hook would allow the call", "Avoid approval fatigue: allow reads, ask on risky writes, deny the rest", "Test the harness with a scripted model: fixed replies, real tools, assertions on the trace and the ledger"],
-      watch: "A checkpoint says where to restart, not whether the last action finished: resuming without idempotency keys paid a refund twice (₹3,600 instead of ₹3,150).",
-      ev: { t: "On a 24-booking audit with sample sizes, keeping everything overflowed a 128k window at call 47; clearing old tool results peaked at 19,479 tokens.", l: 14 }
+      watch: "A checkpoint says where to restart, not whether the last action finished: resuming without idempotency keys paid a refund twice (₹3,600 instead of ₹3,150)."
     },
     { t: "Sandboxes and human-interface agents", l: 12,
       what: "Model-written code is untrusted code: run it where it can reach only what you put inside. Computer-use, browser and coding agents run the same loop over screens, page trees and repositories, and every page they read is untrusted input.",
@@ -1384,7 +1383,7 @@ window.SHEETS["ai-6"] = {
     { q: "How do you stop an agent from looping or running up cost?", a: "A hard step limit, token and money budgets per run and per user, timeouts, and a no-progress detector. An exact-repeat check failed in our run because the model invented a new refund id each time; detecting the same tool returning the same result stopped it at step 7. And I move polling out of the model into code.", l: 5 },
     { q: "How do you make agent write actions safe?", a: "Every write gets an idempotency key derived from the business action, added by the runtime and enforced by the service, because retries happen. In front: schema and policy checks, a provenance check that ids and amounts came from tool results, and risk-based approval with saved state. I confirm to the user from backend state, not the model's reply.", l: 7 },
     { q: "What is MCP, and how do you secure a remote MCP server?", a: "MCP standardises how hosts discover and call tools: tools/list and tools/call over JSON-RPC, via stdio or Streamable HTTP. A remote server is an OAuth resource server: it rejects tokens issued for any other audience and never forwards the user's token. On the host, I allow-list servers and pin a hash of approved tool descriptions.", l: 11 },
-    { q: "When would you use more than one agent?", a: "Only when parts need different permissions, the tool list gets too long, or the work is wide and independent. Triage plus specialists means the tickets agent can never move money. Hand-offs need an explicit contract or context gets lost, and splitting multiplies calls: sub-agents turned 49 calls into 97 in our audit.", l: 9 },
+    { q: "When would you use more than one agent?", a: "Only when parts need different permissions, the tool list gets too long, or the work is wide and independent. Triage plus specialists means the tickets agent can never move money. Hand-offs need an explicit contract or context gets lost, and splitting multiplies calls: in a worked audit example, sub-agents took 49 model calls to 97.", l: 9 },
     { q: "How do you evaluate an agent?", a: "With a task set scored on end state, not just the reply: the ledger must show exactly one refund, the reply must not claim one that never happened. Wrong actions are a separate metric with a target of zero. Same model, naive vs guarded: 3 of 6 with 1 wrong action became 5 of 6 with none. I also check trajectories and run it in CI.", l: 10 }
   ],
   tools: [
@@ -1453,8 +1452,8 @@ window.SHEETS["ai-7"] = {
         ["Queueing", "More capacity, higher provider limits, load shedding, priority for interactive traffic"],
         ["Perceived wait", "Always stream; show progress during tool calls"]
       ] },
-      tips: ["Set an SLO per route such as p95 TTFT under 1.5 s and measure it from the client side", "Log TTFT, total time and both token counts, so a slow request is explained as long prompt, long answer or queued", "Keep batch jobs out of the interactive queue"],
-      watch: "Users feel p95 and p99, not the mean. Tail latency comes from long prompts, long answers, queueing at peak, slow retrieval and retries.",
+      tips: ["Set a target (an SLO) per route such as p95 TTFT under 1.5 s, and measure it from the client side", "Log TTFT, total time and both token counts, so a slow request is explained as long prompt, long answer or queued", "Keep batch jobs out of the interactive queue"],
+      watch: "Users feel p95 and p99 (the time 95% or 99% of requests beat), not the mean. Tail latency comes from long prompts, long answers, queueing at peak, slow retrieval and retries.",
       ev: { t: "In fp32 the bandwidth formula predicted 23.0 tok/s (45.4 GB/s ÷ 1.976 GB) and the laptop measured 21.1; in bf16, without native bf16 arithmetic, it got slower.", l: 5 }
     },
     { t: "Speculative decoding", l: 5,
@@ -1904,7 +1903,7 @@ window.SHEETS["ai-9"] = {
     },
     { t: "Preference tuning: RLHF and DPO", l: 8,
       what: "SFT can only imitate. Preference tuning learns from comparisons, two answers to one prompt plus a label saying which is better, so it can teach judgement: a careful correct answer beats a confident wrong one.",
-      formula: { f: "loss = −ln σ(β × margin)", note: "margin = the chosen answer's log-prob gain over a frozen reference minus the rejected one's. At the start margin = 0 and loss = ln 2 = 0.6931; β (often 0.1) holds the model near the reference." },
+      formula: { f: "loss = −ln σ(β × margin)", note: "σ is the sigmoid; margin = chosen answer's log-prob gain over a frozen reference minus the rejected one's. At the start margin = 0 and loss = ln 2 = 0.6931; β (often 0.1) keeps it near the reference." },
       options: { title: "Pick the method by your data", cols: ["Method", "Data", "Use when"], rows: [
         ["DPO", "Pairs, plus a frozen reference model", "The default with paired data"],
         ["RLHF: reward model + RL", "Pairs train a scorer (Bradley-Terry loss), then RL", "You can score fresh samples online"],
@@ -2708,7 +2707,7 @@ window.SHEETS["core-4"] = {
         ["Power of two choices", "Samples two servers, sends to the less busy", "Many balancer instances with no global view"],
         ["Hashing (IP, user, URL)", "Same key always goes to the same server", "Caches and sticky sessions"]
       ] },
-      mini: { type: "table", title: "Real run: one of four servers 3× slower", cols: ["Algorithm", "Sent to slow server", "p99"], rows: [
+      mini: { type: "table", title: "Simulated: one of four servers 3× slower", cols: ["Algorithm", "Sent to slow server", "p99"], rows: [
         ["Round robin", "25.0%", { v: "1,220 s", s: "bad" }],
         ["Least connections", "12.5%", { v: "250 ms", s: "good" }],
         ["Power of two choices", "13.1%", { v: "327 ms", s: "good" }]
@@ -3309,7 +3308,7 @@ window.SHEETS["stage-2"] = {
   tag: "Plug into their login, data, network and security review, then run it",
   def: "Forward-deployed work is getting a system live inside a customer's world. Staff log in through the customer's identity provider, data arrives from their APIs, webhooks and old file exports, the software runs where their network rules allow, and their security team signs off on evidence. Then you run it: debug what differs from dev, handle incidents, work with their engineers, demo to the people who decide and write decisions down. Most failures here come from environments, data and unclear asks, not from your code.",
   flow: { title: "An engagement, end to end", steps: [
-    { t: "Login", d: "Staff sign in through the customer's IdP with OIDC or SAML; SCIM switches a leaver off in one call.", l: 1, ph: "Identity" },
+    { t: "Login", d: "Staff sign in through the customer's identity provider (IdP) with OIDC or SAML; SCIM switches a leaver off in one call.", l: 1, ph: "Identity" },
     { t: "Connect", d: "A connector pages through their API, honours 429 and saves a checkpoint after each write so it can resume.", l: 4, ph: "Data in" },
     { t: "Stay fresh", d: "Signed webhooks bring changes in seconds; a scheduled reconciliation catches lost deliveries and deletes.", l: 5, ph: "Data in" },
     { t: "Deploy", d: "Run where their rules allow (SaaS, their VPC, on-prem, air-gapped) from a Helm chart with a values schema.", l: 8, ph: "Go live" },
@@ -3347,7 +3346,7 @@ window.SHEETS["stage-2"] = {
     },
     { t: "Status codes and connectors", l: 4,
       what: "Status codes let the other side's code react without a human: 4xx means fix the request (429 means wait), 5xx means the server side failed. A connector is your code that copies data out of a customer's system, page by page, inside their rate limit, and resumes after a crash.",
-      how: ["Fetch a page using the saved cursor (none on the first call)", "On 429, wait exactly what Retry-After says (seconds or an HTTP date), then resend the same request", "Upsert the page's rows by id, so re-reading a page changes nothing", "Only then save next_cursor as the checkpoint; stop when it is null"],
+      how: ["Fetch a page using the saved cursor (none on the first call)", "On 429, wait exactly what Retry-After says (seconds or an HTTP date), then resend the same request", "Upsert (insert or update) the page's rows by id, so re-reading a page changes nothing", "Only then save next_cursor as the checkpoint; stop when it is null"],
       options: { title: "Kinds of customer source", cols: ["Source", "How you page", "Watch for"], rows: [
         ["REST with offsets", "\"Skip 300 rows, give me 100\"", "Deletes shift rows: 5 live members silently skipped in the test"],
         ["REST with cursors (keyset)", "\"Rows after id 600\", sent back as an opaque cursor", "Stable when data changes; never build cursors yourself"],
@@ -3446,7 +3445,7 @@ window.SHEETS["stage-2"] = {
       ] },
       tips: ["An update says impact in users' words, current understanding, action, next update time; send it on time even with no news", "Tell a customer about a data issue they have not noticed: finding out later that you knew destroys trust", "Tag everything with the tenant and alert per tenant against its own contract target", "Check for one shared cause (a deploy, a certificate expiry), then write a blameless postmortem with owned actions"],
       watch: "The loudest issue, an executive writing to your CEO, was the least severe: reply within minutes with a plan, but do not reorder the queue.",
-      ev: { t: "The global line showed 0.35% errors and p95 559 ms, inside target, while the smallest tenant had 4.31% errors and p95 1,067 ms against a 0.1% / 600 ms contract.", l: 10 }
+      ev: { t: "In a generated one-hour log, the global line showed 0.35% errors and p95 559 ms, inside target, while the smallest tenant had 4.31% errors and p95 1,067 ms against a 0.1% / 600 ms contract.", l: 10 }
     },
     { t: "Customer engineers and demos", l: 11,
       what: "Most integration delays are a week waiting on an unclear email; a written, tested contract and small exact asks fix much of it. A demo is for the people who decide: it replays their problem, in their words, solved on a path you checked minutes before.",
@@ -3856,7 +3855,7 @@ window.SHEETS["stage-4"] = {
         ["A missed target", "The 8-hour wait target", "11.5 h achieved; capacity, not handling time, was the limit"],
         ["Pushing back with data", "An eval gate blocking a \"harmless\" change", "24 to 19 of 30 when a prompt was reverted"]
       ] },
-      tips: ["Aim for situation and task about 20%, action 50 to 60%, result and learning the rest", "Prepare the follow-ups: what exactly you did, how it was measured, what you would do differently, what happened after", "Write 8 to 10 stories in one document, tagged with the questions each can answer; use real work stories for most"],
+      tips: ["Aim for situation and task about 20%, action 50 to 60%, result and learning the rest", "Prepare the follow-ups: what exactly you did, how it was measured, what you would do differently, what happened after", "Write about 8 stories in one document, tagged with the questions each can answer; use real work stories for most"],
       watch: "Traps: the fake failure (\"I work too hard\"), blaming colleagues or the model, conflicts where the other person was simply wrong, and \"I would...\" hypotheticals.",
       ev: { t: "In the failure story, the fix took the planned automatic status replies from 2 wrong to 0 on November's 113 candidate emails, and the four emails became permanent test cases.", l: 8 }
     },
@@ -3918,7 +3917,7 @@ window.SHEETS["stage-4"] = {
     { c: ["System and eval design", "\"Design X\", \"How would you know Y works?\"", "Structure, constraints, measurement thinking", "The 45-minute framework with an eval block"], l: 4 },
     { c: ["Presentation", "20–30 minute talk to a panel, then questions", "Clarity, depth, composure", "The 10-slide deck with conclusion titles"], l: 6 },
     { c: ["Hiring manager", "Conversation about background and the role", "Fit, motivation, level", "A 90-second background and a six-month success answer"], l: 7 },
-    { c: ["Behavioural", "\"Tell me about a time...\"", "Ownership, impact, conflict, learning", "A bank of 8 to 10 STAR+L stories"], l: 8 },
+    { c: ["Behavioural", "\"Tell me about a time...\"", "Ownership, impact, conflict, learning", "A bank of about 8 STAR+L stories"], l: 8 },
     { c: ["Customer scenario", "Role-play with an interviewer as the customer", "Listening, judgment, plain language", "The six moves and first sentences for hard news"], l: 9 },
     { c: ["Case or take-home", "Break down a vague problem, or a few hours at home", "Prioritisation, scoping, delivery", "The 8-step case structure and a README template"], l: 10 }
   ] },
